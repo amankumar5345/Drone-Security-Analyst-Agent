@@ -30,6 +30,7 @@ from agent.evaluate import aggregate, score_run  # noqa: E402
 from agent.perception import regex  # noqa: E402
 from agent.pipeline import load_scenario, run_scenario  # noqa: E402
 from agent.providers import get_chain  # noqa: E402
+from agent.llm_only import run_llm_only  # noqa: E402
 
 OUT = ROOT / "web" / "public" / "data"
 SEED = ROOT / "db" / "seed.sqlite"
@@ -48,7 +49,7 @@ def main() -> None:
     (OUT / "runs").mkdir(parents=True, exist_ok=True)
     prop = load_property()
 
-    modes = ["agent", "baseline", "agent_no_fuzzy"] + (["hybrid"] if use_llm else [])
+    modes = ["agent", "baseline", "agent_no_fuzzy"] + (["hybrid", "llm_only"] if use_llm else [])
     per_mode: dict[str, dict] = {m: {} for m in modes}
     latency: dict[str, list] = {m: [] for m in modes}
     calls_before = get_chain().calls
@@ -57,6 +58,13 @@ def main() -> None:
     for sc in scenarios:
         gt = sc.get("ground_truth", {})
         for mode in modes:
+            if mode == "llm_only":
+                if sc.get("split") == "video":
+                    continue
+                res = run_llm_only(sc)
+                per_mode[mode][sc["id"]] = score_run(res, gt)
+                latency[mode].append(0)
+                continue
             regex_fuzzy = mode != "agent_no_fuzzy"
             _set_fuzzy(regex_fuzzy)
             pipeline_mode = "baseline" if mode == "baseline" else "agent"
@@ -76,7 +84,9 @@ def main() -> None:
     splits = {sc["id"]: sc.get("split", "dev") for sc in scenarios}
     metrics["splits"] = splits
     for m in modes:
-        agg = aggregate({k: v for k, v in per_mode[m].items() if splits[k] != "video"})
+        agg = aggregate({k: v for k, v in per_mode[m].items() if splits[k] != "video"}) if per_mode[m] else None
+        if agg is None:
+            continue
         agg["dev"] = aggregate({k: v for k, v in per_mode[m].items() if splits[k] == "dev"})
         held = {k: v for k, v in per_mode[m].items() if splits[k] == "heldout"}
         agg["heldout"] = aggregate(held) if held else None
@@ -84,10 +94,12 @@ def main() -> None:
         metrics["modes"][m] = agg
     for sid in per_mode["agent"]:
         metrics["per_scenario"][sid] = {m: {k: v for k, v in per_mode[m][sid].items() if k != "latencies"}
-                                        for m in modes}
+                                        for m in modes if sid in per_mode[m]}
     if not use_llm:
-        metrics["modes"]["hybrid"] = {"pending": True,
-                                      "note": "Run `python scripts/build.py --llm` with free Gemini/Groq keys."}
+        for m in ("hybrid", "llm_only"):
+            metrics["modes"][m] = {"pending": True, "note": "Run `python scripts/build.py --llm` with free Gemini/Groq keys."}
+    hist = ROOT / "config" / "eval_history.json"
+    metrics["history"] = json.loads(hist.read_text()) if hist.exists() else []
 
     rules = load_rules()["rules"]
     (OUT / "index.json").write_text(json.dumps({

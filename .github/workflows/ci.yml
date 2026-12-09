@@ -1,0 +1,36 @@
+name: CI
+on:
+  push:
+  pull_request:
+jobs:
+  agent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip }
+      - run: pip install -r requirements-api.txt
+      - name: Rebuild every run and the evaluation (no API keys needed)
+        run: python scripts/build.py
+      - name: Tests
+        run: python -m pytest -q
+      - name: Evaluation must not regress
+        run: |
+          python - <<'PY'
+          import json
+          m = json.load(open("web/public/data/metrics.json"))["modes"]
+          dev, held = m["agent"]["dev"], m["agent"]["heldout"]
+          print("dev F1", dev["f1"], "held-out F1", held["f1"])
+          assert dev["f1"] >= 0.95 and held["f1"] >= 0.85, "alert quality regressed"
+          assert m["agent"]["dev"]["f1"] > m["baseline"]["dev"]["f1"], "memory no longer beats the memory-less baseline"
+          PY
+  dashboard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: npm ci
+        working-directory: web
+      - run: npm run build
+        working-directory: web

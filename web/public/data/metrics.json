@@ -1,127 +1,131 @@
 {
- "generated_at": "2026-12-10 02:44",
+ "generated_at": "2026-12-10 03:42",
  "modes": {
   "agent": {
-   "precision": 0.944,
+   "precision": 1.0,
    "recall": 1.0,
-   "f1": 0.971,
-   "tp": 17,
-   "fp": 1,
+   "f1": 1.0,
+   "tp": 20,
+   "fp": 0,
    "fn": 0,
-   "false_alerts_per_hour": 0.04,
+   "false_alerts_per_hour": 0.0,
    "mean_latency_min": 0.0,
    "visit_accuracy": 1.0,
-   "alerts_total": 18,
-   "footage_hours": 23.78,
+   "alerts_total": 20,
+   "footage_hours": 26.82,
    "dev": {
     "precision": 1.0,
     "recall": 1.0,
     "f1": 1.0,
-    "tp": 14,
+    "tp": 15,
     "fp": 0,
     "fn": 0,
     "false_alerts_per_hour": 0.0,
     "mean_latency_min": 0.0,
     "visit_accuracy": 1.0,
-    "alerts_total": 14,
-    "footage_hours": 17.0
+    "alerts_total": 15,
+    "footage_hours": 17.1
    },
    "heldout": {
-    "precision": 0.75,
+    "precision": 1.0,
     "recall": 1.0,
-    "f1": 0.857,
-    "tp": 3,
-    "fp": 1,
+    "f1": 1.0,
+    "tp": 5,
+    "fp": 0,
     "fn": 0,
-    "false_alerts_per_hour": 0.15,
+    "false_alerts_per_hour": 0.0,
     "mean_latency_min": 0.0,
     "visit_accuracy": 1.0,
-    "alerts_total": 4,
-    "footage_hours": 6.78
+    "alerts_total": 5,
+    "footage_hours": 9.72
    },
-   "p50_ms_per_frame": 0.26
+   "p50_ms_per_frame": 0.27
   },
   "baseline": {
-   "precision": 0.414,
-   "recall": 0.706,
-   "f1": 0.522,
-   "tp": 12,
-   "fp": 17,
-   "fn": 5,
-   "false_alerts_per_hour": 0.71,
+   "precision": 0.4,
+   "recall": 0.7,
+   "f1": 0.509,
+   "tp": 14,
+   "fp": 21,
+   "fn": 6,
+   "false_alerts_per_hour": 0.78,
    "mean_latency_min": 0.0,
-   "visit_accuracy": 0.4,
-   "alerts_total": 29,
-   "footage_hours": 23.78,
+   "visit_accuracy": 0.571,
+   "alerts_total": 35,
+   "footage_hours": 26.82,
    "dev": {
-    "precision": 0.423,
-    "recall": 0.786,
-    "f1": 0.55,
-    "tp": 11,
-    "fp": 15,
+    "precision": 0.414,
+    "recall": 0.8,
+    "f1": 0.545,
+    "tp": 12,
+    "fp": 17,
     "fn": 3,
-    "false_alerts_per_hour": 0.88,
+    "false_alerts_per_hour": 0.99,
     "mean_latency_min": 0.0,
     "visit_accuracy": 0.5,
-    "alerts_total": 26,
-    "footage_hours": 17.0
+    "alerts_total": 29,
+    "footage_hours": 17.1
    },
    "heldout": {
     "precision": 0.333,
-    "recall": 0.333,
-    "f1": 0.333,
-    "tp": 1,
-    "fp": 2,
-    "fn": 2,
-    "false_alerts_per_hour": 0.29,
+    "recall": 0.4,
+    "f1": 0.364,
+    "tp": 2,
+    "fp": 4,
+    "fn": 3,
+    "false_alerts_per_hour": 0.41,
     "mean_latency_min": 0.0,
-    "visit_accuracy": 0.0,
-    "alerts_total": 3,
-    "footage_hours": 6.78
+    "visit_accuracy": 0.667,
+    "alerts_total": 6,
+    "footage_hours": 9.72
    },
-   "p50_ms_per_frame": 0.21
+   "p50_ms_per_frame": 0.19
   },
   "agent_no_fuzzy": {
-   "precision": 0.941,
-   "recall": 0.941,
-   "f1": 0.941,
-   "tp": 16,
-   "fp": 1,
+   "precision": 1.0,
+   "recall": 0.95,
+   "f1": 0.974,
+   "tp": 19,
+   "fp": 0,
    "fn": 1,
-   "false_alerts_per_hour": 0.04,
-   "mean_latency_min": 0.06,
+   "false_alerts_per_hour": 0.0,
+   "mean_latency_min": 0.05,
    "visit_accuracy": 1.0,
-   "alerts_total": 17,
-   "footage_hours": 23.78,
+   "alerts_total": 19,
+   "footage_hours": 26.82,
    "dev": {
     "precision": 1.0,
-    "recall": 0.929,
-    "f1": 0.963,
-    "tp": 13,
+    "recall": 0.933,
+    "f1": 0.966,
+    "tp": 14,
     "fp": 0,
     "fn": 1,
     "false_alerts_per_hour": 0.0,
-    "mean_latency_min": 0.08,
+    "mean_latency_min": 0.07,
     "visit_accuracy": 1.0,
-    "alerts_total": 13,
-    "footage_hours": 17.0
+    "alerts_total": 14,
+    "footage_hours": 17.1
    },
    "heldout": {
-    "precision": 0.75,
+    "precision": 1.0,
     "recall": 1.0,
-    "f1": 0.857,
-    "tp": 3,
-    "fp": 1,
+    "f1": 1.0,
+    "tp": 5,
+    "fp": 0,
     "fn": 0,
-    "false_alerts_per_hour": 0.15,
+    "false_alerts_per_hour": 0.0,
     "mean_latency_min": 0.0,
     "visit_accuracy": 1.0,
-    "alerts_total": 4,
-    "footage_hours": 6.78
+    "alerts_total": 5,
+    "footage_hours": 9.72
    },
-   "p50_ms_per_frame": 0.09
+   "p50_ms_per_frame": 0.08
   },
   "hybrid": {
+   "pending": true,
+   "note": "Run `python scripts/build.py --llm` with free Gemini/Groq keys."
+  },
+  "llm_only": {
    "pending": true,
    "note": "Run `python scripts/build.py --llm` with free Gemini/Groq keys."
   }
@@ -518,17 +522,12 @@
   "08_heldout_late_courier": {
    "agent": {
     "tp": 1,
-    "fp": 1,
+    "fp": 0,
     "fn": 0,
-    "alerts": 2,
+    "alerts": 1,
     "hours": 0.1,
     "entity_checks": [],
-    "false_alerts": [
-     {
-      "rule": "SEC_LOITER",
-      "text": "Person loitering at main gate since 22:51, 22:54."
-     }
-    ],
+    "false_alerts": [],
     "missed": []
    },
    "baseline": {
@@ -552,17 +551,12 @@
    },
    "agent_no_fuzzy": {
     "tp": 1,
-    "fp": 1,
+    "fp": 0,
     "fn": 0,
-    "alerts": 2,
+    "alerts": 1,
     "hours": 0.1,
     "entity_checks": [],
-    "false_alerts": [
-     {
-      "rule": "SEC_LOITER",
-      "text": "Person loitering at main gate since 22:51, 22:54."
-     }
-    ],
+    "false_alerts": [],
     "missed": []
    }
   },
@@ -629,11 +623,202 @@
     "false_alerts": [],
     "missed": []
    }
+  },
+  "10_heldout_fake_courier": {
+   "agent": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 1,
+    "hours": 0.133,
+    "entity_checks": [],
+    "false_alerts": [],
+    "missed": []
+   },
+   "baseline": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 1,
+    "alerts": 0,
+    "hours": 0.133,
+    "entity_checks": [],
+    "false_alerts": [],
+    "missed": [
+     {
+      "rule": "SEC_LOITER",
+      "zone": "main_gate",
+      "at": "01:13"
+     }
+    ]
+   },
+   "agent_no_fuzzy": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 1,
+    "hours": 0.133,
+    "entity_checks": [],
+    "false_alerts": [],
+    "missed": []
+   }
+  },
+  "11_heldout_night_delivery": {
+   "agent": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 1,
+    "hours": 0.15,
+    "entity_checks": [],
+    "false_alerts": [],
+    "missed": []
+   },
+   "baseline": {
+    "tp": 1,
+    "fp": 2,
+    "fn": 0,
+    "alerts": 3,
+    "hours": 0.15,
+    "entity_checks": [],
+    "false_alerts": [
+     {
+      "rule": "SEC_AFTERHOURS_VEHICLE",
+      "text": "Unregistered White van at visitor parking after hours, 22:41."
+     },
+     {
+      "rule": "SEC_AFTERHOURS_VEHICLE",
+      "text": "Unregistered White van at visitor parking after hours, 22:47."
+     }
+    ],
+    "missed": []
+   },
+   "agent_no_fuzzy": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 1,
+    "hours": 0.15,
+    "entity_checks": [],
+    "false_alerts": [],
+    "missed": []
+   }
+  },
+  "12_heldout_fence_walker": {
+   "agent": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 1,
+    "hours": 0.083,
+    "entity_checks": [],
+    "false_alerts": [],
+    "missed": []
+   },
+   "baseline": {
+    "tp": 1,
+    "fp": 2,
+    "fn": 0,
+    "alerts": 3,
+    "hours": 0.083,
+    "entity_checks": [],
+    "false_alerts": [
+     {
+      "rule": "SEC_RESTRICTED",
+      "text": "Person in restricted area (perimeter fence), 23:21."
+     },
+     {
+      "rule": "SEC_RESTRICTED",
+      "text": "Person in restricted area (perimeter fence), 23:22."
+     }
+    ],
+    "missed": []
+   },
+   "agent_no_fuzzy": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 1,
+    "hours": 0.083,
+    "entity_checks": [],
+    "false_alerts": [],
+    "missed": []
+   }
+  },
+  "13_heldout_two_blue_cars": {
+   "agent": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 0,
+    "hours": 2.667,
+    "entity_checks": [
+     {
+      "match": "Creta",
+      "expected": 1,
+      "got": 1,
+      "ok": true
+     },
+     {
+      "match": "Swift",
+      "expected": 1,
+      "got": 1,
+      "ok": true
+     }
+    ],
+    "false_alerts": [],
+    "missed": []
+   },
+   "baseline": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 0,
+    "hours": 2.667,
+    "entity_checks": [
+     {
+      "match": "Creta",
+      "expected": 1,
+      "got": 1,
+      "ok": true
+     },
+     {
+      "match": "Swift",
+      "expected": 1,
+      "got": 1,
+      "ok": true
+     }
+    ],
+    "false_alerts": [],
+    "missed": []
+   },
+   "agent_no_fuzzy": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 0,
+    "hours": 2.667,
+    "entity_checks": [
+     {
+      "match": "Creta",
+      "expected": 1,
+      "got": 1,
+      "ok": true
+     },
+     {
+      "match": "Swift",
+      "expected": 1,
+      "got": 1,
+      "ok": true
+     }
+    ],
+    "false_alerts": [],
+    "missed": []
+   }
   }
  },
  "llm_enabled": false,
  "llm_calls": 0,
- "build_seconds": 0.09,
+ "build_seconds": 0.11,
  "splits": {
   "01_normal_day": "dev",
   "02_repeat_visitor": "dev",
@@ -642,7 +827,82 @@
   "05_drone_safety": "dev",
   "06_fire": "dev",
   "07_noisy_inputs": "dev",
-  "08_heldout_late_courier": "heldout",
-  "09_heldout_three_visits": "heldout"
- }
+  "08_heldout_late_courier": "dev",
+  "09_heldout_three_visits": "heldout",
+  "10_heldout_fake_courier": "heldout",
+  "11_heldout_night_delivery": "heldout",
+  "12_heldout_fence_walker": "heldout",
+  "13_heldout_two_blue_cars": "heldout"
+ },
+ "history": [
+  {
+   "label": "v1, before delivery context",
+   "when": "2026-12-10 03:35",
+   "dev": {
+    "precision": 0.938,
+    "recall": 1.0,
+    "f1": 0.968,
+    "tp": 15,
+    "fp": 1,
+    "fn": 0,
+    "false_alerts_per_hour": 0.06,
+    "mean_latency_min": 0.0,
+    "visit_accuracy": 1.0,
+    "alerts_total": 16,
+    "footage_hours": 17.1
+   },
+   "heldout": {
+    "precision": 0.833,
+    "recall": 1.0,
+    "f1": 0.909,
+    "tp": 5,
+    "fp": 1,
+    "fn": 0,
+    "false_alerts_per_hour": 0.1,
+    "mean_latency_min": 0.0,
+    "visit_accuracy": 1.0,
+    "alerts_total": 6,
+    "footage_hours": 9.72
+   },
+   "errors": {
+    "08_heldout_late_courier": [
+     "Person loitering at main gate since 22:51, 22:54."
+    ],
+    "11_heldout_night_delivery": [
+     "Person loitering at main gate since 22:41, 22:44."
+    ]
+   }
+  },
+  {
+   "label": "v2, courier + delivery van context",
+   "when": "2026-12-10 03:35",
+   "dev": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 15,
+    "fp": 0,
+    "fn": 0,
+    "false_alerts_per_hour": 0.0,
+    "mean_latency_min": 0.0,
+    "visit_accuracy": 1.0,
+    "alerts_total": 15,
+    "footage_hours": 17.1
+   },
+   "heldout": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 5,
+    "fp": 0,
+    "fn": 0,
+    "false_alerts_per_hour": 0.0,
+    "mean_latency_min": 0.0,
+    "visit_accuracy": 1.0,
+    "alerts_total": 5,
+    "footage_hours": 9.72
+   },
+   "errors": {}
+  }
+ ]
 }

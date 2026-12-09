@@ -52,7 +52,8 @@ def call_tool(conn, run_id: str, name: str, args: dict) -> dict:
                              for e in ents]}
     if name == "list_alerts":
         return {"alerts": [{"time": a["first_ts"][11:16], "severity": a["severity"], "text": a["text"],
-                            "recommendation": a["recommendation"], "frame_ids": a["evidence_frame_ids"][:3]}
+                            "recommendation": a["recommendation"], "drone_response": (a.get("response") or {}).get("text"),
+                            "frame_ids": a["evidence_frame_ids"][:3]}
                            for a in index.list_alerts(conn, run_id, args.get("severity"), args.get("category"))]}
     if name == "count_objects":
         return index.count_objects(conn, run_id)

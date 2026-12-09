@@ -117,3 +117,32 @@ def test_video_upload_rejects_non_jpeg(client):
     bad = "data:image/png;base64," + base64.b64encode(b"\x89PNG....").decode()
     r = client.post("/api/video/jobs", json={"zone": "driveway", "frames": [{"t_s": 0, "image": bad, "detections": []}]})
     assert r.status_code == 422
+
+
+def test_meaning_search_finds_the_intruders(client):
+    r = client.get("/api/runs/04_intrusion/search", params={"q": "anyone acting suspicious near the back"}).json()
+    assert r["engine"] == "concepts" and r["results"]
+    assert all(x["frame"]["ts"][11:16] >= "01:24" for x in r["results"][:4])
+
+
+def test_saved_upload_imports_as_a_scenario(client, tmp_path):
+    import base64, sys, time as _t
+    sys.path.insert(0, "scripts")
+    from import_upload import import_bundle
+    frames = [{"t_s": i * 5, "image": _jpeg(), "detections": [{"class": "car", "score": 0.9, "bbox": [1, 2, 30, 20], "color": "red"}]}
+              for i in range(3)]
+    job = client.post("/api/video/jobs", json={"name": "Red car test", "zone": "driveway", "start": "10:00", "frames": frames}).json()
+    for _ in range(50):
+        if client.get(f"/api/video/jobs/{job['job_id']}").json()["status"] == "done":
+            break
+        _t.sleep(0.1)
+    b = client.get(f"/api/runs/{job['run_id']}/bundle").json()
+    for f in b["frames"]:
+        f["image_data"] = _jpeg()
+    (tmp_path / "scenarios").mkdir()
+    out = import_bundle(b, root=tmp_path)
+    from agent.pipeline import load_scenario, run_scenario
+    sc = load_scenario(out)
+    r = run_scenario(sc)
+    assert sc["split"] == "video" and len(r["frames"]) == 3
+    assert any(e["label"] == "Red car" for e in r["entities"])

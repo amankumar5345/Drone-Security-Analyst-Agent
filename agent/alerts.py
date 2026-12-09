@@ -9,6 +9,7 @@ from datetime import datetime
 
 from agent.config import parse_ts
 from agent.rules import RuleHit
+from agent.response import command_for
 from agent.schemas import SEVERITY_ORDER, Alert
 
 
@@ -44,7 +45,8 @@ class AlertManager:
                   category=hit.rule["category"], severity=hit.rule["severity"], first_ts=hit.ts.isoformat(),
                   last_ts=hit.ts.isoformat(), entity_id=hit.entity_id, zone=hit.zone, text=hit.text,
                   evidence_frame_ids=[hit.frame_id],
-                  recommendation=hit.rule.get("recommendation", "").format(zone=hit.facts.get("zone", "")))
+                  recommendation=hit.rule.get("recommendation", "").format(zone=hit.facts.get("zone", "")),
+                  response=command_for(hit.rule["id"], hit.zone, hit.facts.get("zone", "") or ""))
         self.alerts.append(a)
         self._by_key[hit.key] = a
         return "new", a

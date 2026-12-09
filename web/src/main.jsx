@@ -18,6 +18,7 @@ const Video = lazy(() => import("./pages/console/Video"));
 const Evaluation = lazy(() => import("./pages/console/Evaluation"));
 const Settings = lazy(() => import("./pages/console/Settings"));
 const How = lazy(() => import("./pages/How"));
+const Report = lazy(() => import("./pages/console/Report"));
 
 function Page({ children }) {
   return <Suspense fallback={<div className="page"><div className="skel" style={{ height: 320 }} /></div>}>{children}</Suspense>;
@@ -51,6 +52,7 @@ function App() {
           <Route path="video" element={<Page><Video /></Page>} />
           <Route path="evaluation" element={<Page><Evaluation /></Page>} />
           <Route path="settings" element={<Page><Settings /></Page>} />
+          <Route path="report" element={<Page><Report /></Page>} />
         </Route>
         <Route path="/dashboard" element={<Navigate to="/console" replace />} />
         <Route path="*" element={<NotFound />} />

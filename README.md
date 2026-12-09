@@ -80,6 +80,23 @@ The held-out scenarios were written afterwards and exposed a real weakness: a co
 the gate at 22:51 is flagged as loitering, because the rules cannot see that a delivery van is
 parked there.
 
+## What else is in it
+- **Three-way experiment:** `python scripts/build.py --llm` scores rules-with-memory, the hybrid
+  (LLM perception and explanations) and an LLM-only agent (`agent/llm_only.py`) on the same ground truth.
+- **Iteration log:** the first held-out set exposed a courier false alarm; a context rule (courier *and*
+  delivery van on site) fixed it, and a second held-out set checks both sides. See Evaluation → "How the agent improved".
+- **Scale test:** `python scripts/scale_test.py` runs a full day for 1, 5 and 20 drones. It found a missing
+  index (object search 58 ms → 0.6 ms at 20 drones); one worker handles about 1,400 frames per second.
+- **Drone responses:** every alert issues a structured, simulated command (hold, track, capture, return
+  to dock) shown on the map (`agent/response.py`).
+- **Meaning search:** Frame index → "Describe it". Uses Gemini embeddings when `GEMINI_EMBED_MODEL` is set,
+  otherwise a security vocabulary (`agent/semantic.py`).
+- **Incident report:** Console → Incident report, printable or saved as PDF from the browser.
+- **Saved footage:** Real video → "Save as a demo run", then `python scripts/import_upload.py <file>`.
+- **Phone alerts (optional):** set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`.
+- **CI and keep-alive:** `.github/workflows/ci.yml` rebuilds, tests and fails on an evaluation regression;
+  `keepalive.yml` pings the free server every 10 minutes.
+
 ## Design decisions
 - **Rules decide, the analyst explains.** Alerts are deterministic and testable; the LLM (or a
   fact template) adds the reason and one action, may raise severity one level, never lower it.

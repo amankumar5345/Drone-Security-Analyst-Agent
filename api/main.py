@@ -37,6 +37,7 @@ from agent.providers import get_chain  # noqa: E402
 from agent.qa.agent import ask as qa_ask  # noqa: E402
 from agent.schemas import FrameInput, Telemetry  # noqa: E402
 from agent import video as video_agent  # noqa: E402
+from agent import notify, semantic  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("vigil.api")
@@ -84,7 +85,8 @@ def health():
     n = DB.execute("SELECT count(*) FROM frames").fetchone()[0]
     return {"status": "ok", "uptime_s": int(time.time() - BOOTED), "frames_indexed": n,
             "runs": DB.execute("SELECT count(*) FROM runs").fetchone()[0], "sandboxes": len(SANDBOXES),
-            "video_jobs": len(JOBS),
+            "video_jobs": len(JOBS), "phone_alerts": notify.enabled(),
+            "meaning_search": "embeddings" if env("GEMINI_EMBED_MODEL") and get_chain().available else "concepts",
             "llm": {"enabled": get_chain().available, "providers": get_chain().status()}}
 
 
@@ -129,6 +131,15 @@ def events(run_id: str, kind: str | None = None):
 def summary(run_id: str):
     _run_exists(run_id)
     return {"summaries": index.get_summaries(DB, run_id)}
+
+
+@app.get("/api/runs/{run_id}/search")
+def meaning_search(run_id: str, q: str = Query(..., min_length=2, max_length=200), limit: int = Query(15, le=50)):
+    _run_exists(run_id)
+    t0 = time.time()
+    with LOCK:
+        res = semantic.search(DB, run_id, q, limit)
+    return {**res, "latency_ms": int((time.time() - t0) * 1000)}
 
 
 class AlertStatus(BaseModel):
@@ -248,6 +259,8 @@ def inject(request: Request, sid: str, body: InjectBody):
         session.use_llm = get_chain().available
         out = session.process(f)
         session.use_llm = False
+        for a in out["alerts"]:
+            notify.alert(a, "live test")
         for e in session.entities():
             index.write_entity(DB, e)
         DB.commit()
@@ -301,6 +314,8 @@ def _run_job(jid: str) -> None:
     try:
         job["status"] = "running"
         bundle = video_agent.analyze(job, DB, MEDIA / jid, progress, lock=LOCK)
+        for a in bundle["alerts"]:
+            notify.alert(a, f"video: {job['title']}")
         job.update(status="done", stage="done", summary=bundle["one_sentence"], alerts=len(bundle["alerts"]),
                    entities=len(bundle["entities"]), captions=bundle["stats"].get("captions", 0))
         job.pop("frames", None)

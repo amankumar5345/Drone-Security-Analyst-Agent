@@ -122,7 +122,7 @@ def test_baseline_without_memory_misses_loitering():
     assert not any(a["rule_id"] == "SEC_LOITER" for a in r["alerts"])
 
 
-@pytest.mark.parametrize("path", sorted(SC.glob("0[1-7]*.yaml")), ids=lambda p: p.stem)
+@pytest.mark.parametrize("path", sorted(SC.glob("[01]*.yaml")), ids=lambda p: p.stem)
 def test_dev_scenarios_match_ground_truth(path):
     from agent.evaluate import score_run
     sc = load_scenario(path)
@@ -171,3 +171,19 @@ def test_property_after_hours_window():
     p = load_property()
     assert p.in_window(datetime(2026, 1, 1, 0, 1), "after_hours")
     assert not p.in_window(datetime(2026, 1, 1, 12, 0), "after_hours")
+
+
+def test_courier_with_delivery_van_on_site_is_not_loitering():
+    r = run("11_heldout_night_delivery")
+    assert not any(a["rule_id"] == "SEC_LOITER" for a in r["alerts"])
+    assert any("delivery van" in s["reason"] for s in r["stats"]["suppressed"])
+
+
+def test_courier_without_a_van_still_raises_loitering():
+    r = run("10_heldout_fake_courier")
+    assert [a["rule_id"] for a in r["alerts"]] == ["SEC_LOITER"]
+
+
+def test_two_blue_cars_of_different_makes_are_not_merged():
+    r = run("13_heldout_two_blue_cars")
+    assert r["alerts"] == [] and sum(e["obj_class"] == "vehicle" for e in r["entities"]) == 2

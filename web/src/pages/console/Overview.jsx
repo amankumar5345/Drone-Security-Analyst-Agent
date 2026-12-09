@@ -115,7 +115,10 @@ export default function Overview() {
               </Link>
             ))}
           </div>
-          <Link className="btn" to={`/console/replay?run=${runId}`}>Replay this run</Link>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            <Link className="btn" to={`/console/replay?run=${runId}`}>Replay this run</Link>
+            <Link className="btn ghost" to={`/console/report?run=${runId}`}>Incident report</Link>
+          </div>
         </aside>
       </div>
 

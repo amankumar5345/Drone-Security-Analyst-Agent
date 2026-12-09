@@ -17,6 +17,10 @@ rules:
     exclude_actions: [running, exiting, climbing, entering]
     window: after_hours
     escalate: true
+    # Context, added after the held-out set caught a false alarm: a courier waiting while their
+    # delivery van is on the property is a delivery, not loitering. Both conditions are required.
+    suppress_if:
+      - {role: courier, delivery_vehicle_on_site: true, reason: "courier waiting while a delivery van is on site"}
     text: "Person loitering at {zone}, {hhmm}."
     recommendation: "Hold the drone over {zone} at 30 m with spotlight on and notify the on-site guard."
 

@@ -1,0 +1,14 @@
+name: Keep the free server awake
+# Render's free plan sleeps after 15 idle minutes. This pings /health every 10 minutes during review.
+# GitHub may delay scheduled runs a little; disable this workflow after review.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - run: curl -fsS --max-time 90 "${VIGIL_URL:-https://vigil-drone-security.onrender.com}/health"
+        env:
+          VIGIL_URL: ${{ vars.VIGIL_URL }}

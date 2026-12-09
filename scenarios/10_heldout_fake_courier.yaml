@@ -1,0 +1,20 @@
+id: 10_heldout_fake_courier
+split: heldout
+title: "A courier with no van"
+blurb: "Held-out test (v2): someone in a courier uniform lingers at the gate at 01:10 with no delivery vehicle anywhere."
+start: "2026-12-10T01:08:00+05:30"
+interval_s: 60
+frames:
+  - {telemetry: {zone: main_gate, alt_m: 40, battery_pct: 72, drone_state: PATROL, heading_deg: 180, speed_mps: 2}, description: "No activity at main gate"}
+  - {description: "No activity at main gate"}
+  - {description: "Courier in uniform standing at the main gate", telemetry: {zone: main_gate, drone_state: HOVER, speed_mps: 0}}
+  - {description: "Courier in uniform standing at main gate, no parcel visible"}
+  - {description: "Courier in uniform peering through the main gate"}
+  - {description: "Courier in uniform standing near main gate"}
+  - {description: "Courier in uniform standing near main gate, looking at the house"}
+  - {description: "Courier in uniform walking away from the main gate"}
+  - {description: "No activity at main gate"}
+ground_truth:
+  alerts:
+    - {rule: SEC_LOITER, zone: main_gate, at: "01:13"}
+  entities: []

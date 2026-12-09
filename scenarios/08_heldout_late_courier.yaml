@@ -1,6 +1,6 @@
 id: 08_heldout_late_courier
-split: heldout
-title: "A courier at 10:50 pm"
+split: dev
+title: "A courier at 10:50 pm (found the weakness)"
 blurb: "Held-out test: a late delivery. Is the waiting courier a loiterer?"
 start: "2026-12-09T22:50:00+05:30"
 interval_s: 60

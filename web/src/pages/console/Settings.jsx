@@ -36,6 +36,8 @@ export default function Settings() {
               {!h ? "–" : h.llm.enabled ? h.llm.providers.map((p) => `${p.name} (${p.model}): ${p.status}`).join("; ")
                 : "None configured. Perception, explanations and answers use the deterministic fallbacks."}
             </td></tr>
+            <tr><td className="muted">Meaning search</td><td>{!h ? "–" : h.meaning_search === "embeddings" ? "Gemini embeddings" : "Security vocabulary (set GEMINI_EMBED_MODEL for embeddings)"}</td></tr>
+            <tr><td className="muted">Phone alerts</td><td>{!h ? "–" : h.phone_alerts ? "On: high and critical live alerts go to Telegram" : "Off. Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID on the server to receive live alerts on your phone, free."}</td></tr>
             <tr><td className="muted">Property</td><td>{index?.property?.name}, after hours {index?.property?.after_hours?.join(" to ")}</td></tr>
           </tbody>
         </table>

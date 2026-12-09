@@ -1,15 +1,19 @@
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { useData } from "../../lib/data";
 import { Counter, Skeleton } from "../../components/ui";
 
-const MODES = [
+const ALL_MODES = [
   ["agent", "Vigil (memory + rules)"],
+  ["hybrid", "Vigil + LLM perception and analyst"],
+  ["llm_only", "LLM decides alone"],
   ["agent_no_fuzzy", "Vigil without typo repair"],
   ["baseline", "Same rules, no memory"],
 ];
 
 function Bars({ metric, label, split, better = "high", fmt = (v) => `${Math.round(v * 100)}%`, max = 1 }) {
   const { metrics } = useData();
+  const MODES = ALL_MODES.filter(([m]) => metrics.modes[m] && !metrics.modes[m].pending);
   const vals = MODES.map(([m]) => metrics.modes[m]?.[split]?.[metric] ?? null);
   const best = better === "high" ? Math.max(...vals) : Math.min(...vals);
   const worst = better === "high" ? Math.min(...vals) : Math.max(...vals);
@@ -45,7 +49,7 @@ export default function Evaluation() {
         <div>
           <h1 className="d-2">Evaluation</h1>
           <p className="lede">Every scenario carries hand-written ground truth: which alerts should fire, where and when, and how many visits each vehicle made.
-            Seven scenarios were used while building; two were written afterwards and never tuned on.</p>
+            Eight scenarios were used while building. Five held-out scenarios were written separately: one before any tuning, four after the first weakness was found.</p>
         </div>
       </div>
 
@@ -66,20 +70,22 @@ export default function Evaluation() {
         <div className="prose">
           <h2 className="d-3" style={{ marginTop: 0 }}>What the numbers say</h2>
           <p><strong>Memory carries the design.</strong> With the tracker switched off, the same rules cannot measure how long someone stays,
-            so loitering is missed, and the 13:52 return of the blue pickup looks like a stranger. Every frame also re-raises the same alert,
+            so loitering is missed, and the return of the blue pickup looks like a stranger. Every frame also re-raises the same alert,
             which is where the false alerts come from.</p>
           <p><strong>Typo repair matters on noisy input.</strong> Without it the parser misses “prson near gat”, the loiterer’s first minutes are lost
             and the alert never fires in that scenario.</p>
-          <p><strong>The held-out set found a real weakness.</strong> A courier in uniform waiting at the gate at 22:51 was flagged as loitering.
-            The rules have no idea that a delivery van is parked right there. That is exactly the context an LLM analyst could weigh,
-            and the next thing to fix.</p>
-          <p className="muted"><strong>Honest limits.</strong> Nine scenarios is a small test set, and the development seven were written by the same person who tuned the rules.
-            Read the development score as a regression check and the held-out score as the real estimate.</p>
-          {metrics.modes.hybrid?.pending && (
-            <p className="muted">The LLM-assisted mode is measured with <code>python scripts/build.py --llm</code> once free Gemini or Groq keys are set; results are cached so a rebuild costs nothing.</p>
-          )}
+          <p><strong>The first held-out set found a real weakness.</strong> A courier waiting at the gate at 22:51 was flagged as loitering.
+            The fix is a context rule: loitering is suppressed only when the person is a courier <em>and</em> a delivery van is on site.
+            A second held-out set, written before the fix, checks both sides: a “courier” at 01:10 with no van must still raise an alert,
+            and a real delivery with the van in the visitor bay must not.</p>
+          <p className="muted"><strong>Honest limits.</strong> Thirteen scenarios is a small test set. The second held-out set was written knowing the weakness,
+            so it is a targeted check of the fix rather than an unbiased estimate. Read the scores as regression checks; the per-scenario table shows every error.</p>
         </div>
       </div>
+
+      <ThreeWay metrics={metrics} />
+      <Iterations history={metrics.history || []} />
+      <Scale />
 
       <section className="sheet" style={{ marginTop: 44 }}>
         <h2 className="d-3" style={{ margin: "0 0 12px" }}>Per scenario</h2>
@@ -108,5 +114,113 @@ export default function Evaluation() {
         <p className="small muted">Built {metrics.generated_at}. {metrics.llm_calls} LLM calls; the whole evaluation runs in {metrics.build_seconds} s without any API key.</p>
       </section>
     </div>
+  );
+}
+
+function ThreeWay({ metrics }) {
+  const pending = metrics.modes.llm_only?.pending;
+  return (
+    <section className="sheet" style={{ marginTop: 44 }}>
+      <h2 className="d-3" style={{ margin: "0 0 6px" }}>Should the LLM decide alerts?</h2>
+      <p className="muted" style={{ margin: "0 0 16px", maxWidth: "75ch" }}>Three designs on the same scenarios and ground truth: readable rules with memory (Vigil), the same plus an LLM for perception
+        and explanations (hybrid), and an LLM that reads the frames in windows, keeps its own notes and decides every alert itself.</p>
+      {pending ? (
+        <div className="empty" style={{ maxWidth: 820 }}>
+          <h3 className="d-4">The two LLM columns run once free keys are set</h3>
+          <p className="muted" style={{ margin: 0 }}>Add a free Gemini key (and optionally Groq) to <code>.env</code>, then run the command below on a laptop. Every model answer is cached in the
+            repository, so the numbers appear here after the next deploy and re-running costs nothing.</p>
+          <pre className="code">{`python scripts/check_providers.py
+python scripts/build.py --llm`}</pre>
+        </div>
+      ) : (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 32 }}>
+          <Bars metric="f1" label="F1, development" split="dev" />
+          <Bars metric="f1" label="F1, held-out" split="heldout" />
+          <Bars metric="false_alerts_per_hour" label="False alerts per hour" split="dev" better="low" fmt={(v) => v.toFixed(2)} max={0.5} />
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Iterations({ history }) {
+  if (!history.length) return null;
+  return (
+    <section className="sheet" style={{ marginTop: 44 }}>
+      <h2 className="d-3" style={{ margin: "0 0 6px" }}>How the agent improved</h2>
+      <p className="muted" style={{ margin: "0 0 14px" }}>Each change is measured on the same scenarios before and after.</p>
+      <table className="table">
+        <thead><tr><th>Version</th><th>Development F1</th><th>Held-out F1</th><th>False alerts left</th></tr></thead>
+        <tbody>
+          {history.map((h) => (
+            <tr key={h.label}>
+              <td style={{ fontWeight: 600 }}>{h.label}</td>
+              <td className="num" style={{ fontSize: 18 }}>{Math.round(h.dev.f1 * 100)}%</td>
+              <td className="num" style={{ fontSize: 18 }}>{Math.round(h.heldout.f1 * 100)}%</td>
+              <td className="small">{Object.values(h.errors || {}).flat().join(" ") || "None"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+function Scale() {
+  const [d, setD] = useState(null);
+  useEffect(() => { fetch("/data/scale.json").then((r) => (r.ok ? r.json() : null)).then(setD).catch(() => setD(null)); }, []);
+  if (!d) return null;
+  const top = d.rows.at(-1);
+  const f = d.finding;
+  const maxMs = f ? Math.max(...Object.values(f.before_ms)) : 1;
+  return (
+    <section className="sheet" style={{ marginTop: 44 }}>
+      <h2 className="d-3" style={{ margin: "0 0 6px" }}>A full day, up to twenty drones</h2>
+      <p className="muted" style={{ margin: "0 0 18px", maxWidth: "75ch" }}>Each drone sends a frame a minute for 24 hours: commutes, deliveries, visitors and a few night incidents.
+        A single Python worker with deterministic perception processes {top.frames.toLocaleString()} frames ({top.footage_hours} hours of footage) in {top.seconds} s.</p>
+      <div className="stats" style={{ marginBottom: 22 }}>
+        <div><span className="num">{Math.round(top.frames_per_second).toLocaleString()}</span><span className="small muted">Frames per second, one worker</span></div>
+        <div><span className="num">{top.peak_memory_mb} MB</span><span className="small muted">Peak memory, flat as drones grow</span></div>
+        <div><span className="num">{(top.analyst_llm_calls / top.drones).toFixed(1)}</span><span className="small muted">LLM analyst calls per drone per day</span></div>
+        <div><span className="num">{(top.db_mb / top.drones).toFixed(2)} MB</span><span className="small muted">Index size per drone per day</span></div>
+      </div>
+      <div style={{ overflowX: "auto" }}>
+        <table className="table">
+          <thead><tr><th>Drones</th><th>Frames</th><th>Time</th><th>Frames / s</th><th>Peak memory</th><th>Index size</th><th>Alerts</th><th>Analyst LLM calls</th><th>Unique descriptions (cached perception calls)</th><th>Search by object</th></tr></thead>
+          <tbody>
+            {d.rows.map((r) => (
+              <tr key={r.drones}>
+                <td style={{ fontWeight: 600 }}>{r.drones}</td><td>{r.frames.toLocaleString()}</td><td>{r.seconds} s</td><td>{Math.round(r.frames_per_second).toLocaleString()}</td>
+                <td>{r.peak_memory_mb} MB</td><td>{r.db_mb} MB</td><td>{r.alerts}</td><td>{r.analyst_llm_calls}</td><td>{r.perception_llm_calls_cached}</td><td>{r.query_ms.by_object} ms</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {f && (
+        <div className="split" style={{ marginTop: 26, alignItems: "start" }}>
+          <div>
+            <h3 className="d-4" style={{ margin: "0 0 6px" }}>{f.title}</h3>
+            <p className="muted" style={{ margin: 0 }}>{f.detail}</p>
+          </div>
+          <div>
+            {Object.keys(f.before_ms).map((k) => (
+              <div key={k} style={{ marginBottom: 10 }}>
+                <p className="small" style={{ margin: "0 0 4px" }}>{k} drone{k === "1" ? "" : "s"}</p>
+                {[["Before", f.before_ms[k], "worst"], ["After", f.after_ms[k], "best"]].map(([l, v, c]) => (
+                  <div className="barrow" key={l} style={{ padding: "2px 0" }}>
+                    <span className="small muted">{l}</span>
+                    <div className="track2"><motion.div className={`fill ${c}`} initial={{ width: 0 }} whileInView={{ width: `${Math.max(1, (v / maxMs) * 100)}%` }} viewport={{ once: true }} transition={{ duration: 0.7 }} /></div>
+                    <span className="num" style={{ fontSize: 16, textAlign: "right" }}>{v} ms</span>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      <p className="small muted" style={{ marginTop: 14 }}>The agent is per-property state, so scaling out means one worker per group of drones behind a queue; with deterministic perception one worker keeps up with roughly
+        {" "}{Math.round(top.frames_per_second).toLocaleString()} drones sending a frame every second; with LLM perception the cached calls, not the agent, set the limit. LLM calls grow with alerts, not with frames.</p>
+    </section>
   );
 }

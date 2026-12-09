@@ -47,7 +47,19 @@ class RulesEngine:
         subj = kw.get("subject", "")
         return rule["text"].format(Subject=subj[:1].upper() + subj[1:], **kw)
 
-    def check_observation(self, o: Observation, ts: datetime) -> list[RuleHit]:
+    def _context_suppressed(self, r: dict, o: Observation, ts: datetime, present: list) -> str | None:
+        for cond in r.get("suppress_if", []):
+            ok = True
+            if cond.get("role") and cond["role"] not in o.entity.sig.get("attributes", []):
+                ok = False
+            if ok and cond.get("delivery_vehicle_on_site"):
+                ok = any(e.obj_class == "vehicle" and (e.sig.get("subtype") == "van" or e.sig.get("make") in ("DHL", "Amazon"))
+                         and e.status == "present" and (ts - e.last_seen).total_seconds() <= 15 * 60 for e in present)
+            if ok:
+                return cond.get("reason", "context")
+        return None
+
+    def check_observation(self, o: Observation, ts: datetime, present: list | None = None) -> list[RuleHit]:
         hits = []
         ent, det = o.entity, o.det
         for r in self.rules:
@@ -72,6 +84,10 @@ class RulesEngine:
                 continue
             if r.get("exclude_known") and ent.known:
                 self.suppressed.append(Suppressed(r["id"], ent.label, f"registered: {ent.known_label}", ts.isoformat()))
+                continue
+            why = self._context_suppressed(r, o, ts, present or [])
+            if why:
+                self.suppressed.append(Suppressed(r["id"], ent.label, why, ts.isoformat()))
                 continue
             zone_label = self.prop.zone_label(o.zone)
             dedupe_by = r.get("dedupe_by", "entity")

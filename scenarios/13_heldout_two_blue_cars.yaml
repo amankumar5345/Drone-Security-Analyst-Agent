@@ -1,0 +1,17 @@
+id: 13_heldout_two_blue_cars
+split: heldout
+title: "Two different blue cars"
+blurb: "Held-out test (v2): a blue Hyundai Creta and a blue Maruti Swift each visit once. They must not be merged."
+start: "2026-12-10T10:00:00+05:30"
+frames:
+  - {t: "10:00", telemetry: {zone: main_gate, alt_m: 40, battery_pct: 93, drone_state: PATROL, heading_deg: 0, speed_mps: 3}, description: "Blue Hyundai Creta entering through the main gate"}
+  - {t: "10:03", description: "Blue Hyundai Creta parked on the driveway", telemetry: {zone: driveway}}
+  - {t: "10:25", description: "Blue Hyundai Creta leaving through the main gate", telemetry: {zone: main_gate}}
+  - {t: "12:10", description: "Blue Maruti Swift entering through the main gate"}
+  - {t: "12:14", description: "Blue Maruti Swift parked at visitor parking", telemetry: {zone: parking}}
+  - {t: "12:40", description: "Blue Maruti Swift leaving visitor parking"}
+ground_truth:
+  alerts: []
+  entities:
+    - {match: "Creta", visits: 1}
+    - {match: "Swift", visits: 1}

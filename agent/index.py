@@ -83,11 +83,11 @@ def write_event(conn, e: dict) -> None:
 
 
 def write_alert(conn, a: dict) -> None:
-    conn.execute("INSERT OR REPLACE INTO alerts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    conn.execute("INSERT OR REPLACE INTO alerts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                  (a["alert_id"], a["run_id"], a["rule_id"], a["category"], a["severity"], a["status"], a["first_ts"],
                   a["last_ts"], a["count"], a.get("entity_id"), a.get("zone"), a["text"],
                   json.dumps(a.get("evidence_frame_ids", [])), a.get("rationale"), a.get("recommendation"),
-                  a.get("enriched_by")))
+                  a.get("enriched_by"), json.dumps(a.get("response")) if a.get("response") else None))
 
 
 def write_entity(conn, ent: dict) -> None:
@@ -194,6 +194,7 @@ def list_alerts(conn, run_id: str, severity: str | None = None, category: str | 
     rows = _rows(conn.execute(f"SELECT * FROM alerts WHERE {where} ORDER BY first_ts", args))
     for r in rows:
         r["evidence_frame_ids"] = json.loads(r.pop("evidence_json") or "[]")
+        r["response"] = json.loads(r.pop("response_json") or "null")
     return rows
 
 

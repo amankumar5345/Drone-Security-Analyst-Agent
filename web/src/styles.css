@@ -494,3 +494,27 @@ button.chip:hover { transform: translateY(-1px); }
   .topo-drift, .tape-track, .pipeline .signal, .reticle-spin { animation: none !important; }
 }
 [data-motion="reduced"] .topo-drift, [data-motion="reduced"] .tape-track, [data-motion="reduced"] .pipeline .signal { animation: none !important; }
+
+/* Incident report */
+.report { max-width: 1040px; }
+.report-sec { margin-bottom: 30px; }
+.report-sec h2 { margin: 0 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.report-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+.report-alert { border-left: 4px solid; padding: 10px 0 10px 14px; margin-bottom: 14px; break-inside: avoid; }
+@media (max-width: 760px) { .report-grid { grid-template-columns: 1fr; } }
+@media print {
+  @page { margin: 14mm; }
+  :root, [data-time="night"], [data-time="day"] {
+    --paper: #ffffff; --paper-2: #f4f6f2; --paper-3: #e8ece4; --ink: #18252a; --ink-2: #33444a; --muted: #5d6b66;
+    --faint: #8a978f; --line: #d0d7cc; --line-strong: #a6b2a0; --contour: #c9d3c4; --contour-soft: #e0e6dc; --clear: #2f7f78;
+    color-scheme: light;
+  }
+  .main, .console, .page { background: #fff !important; }
+  html, body { background: #fff !important; color: #111 !important; }
+  .rail, .topbar, .mobile-tabs, .topo, .no-print, .toast-stack { display: none !important; }
+  .console { display: block; }
+  .grain::before { display: none; }
+  .page { padding: 0 !important; }
+  .report .plan-wrap::before, .panel::before, .panel::after { display: none; }
+  * { animation: none !important; transition: none !important; }
+}

@@ -149,7 +149,7 @@ function Drone({ x, y, reduced }) {
   );
 }
 
-export default function PropertyPlan({ zones, droneZone, dock, trail = [], present = [], heatByZone = {}, focusZone, onZoneClick, showLabels = true, compact = false }) {
+export default function PropertyPlan({ zones, droneZone, dock, trail = [], present = [], heatByZone = {}, focusZone, onZoneClick, showLabels = true, compact = false, commands = [] }) {
   const reduced = useReducedMotion();
   const [hz, setHz] = useState(null);
   const pos = (z) => (z && zones?.[z] ? [zones[z].x, zones[z].y] : dock ? [dock.x, dock.y] : [915, 462]);
@@ -247,6 +247,30 @@ export default function PropertyPlan({ zones, droneZone, dock, trail = [], prese
             </motion.g>
           );
         });
+      })}
+
+      {/* drone commands: a target reticle on the zone and the path the drone is told to take */}
+      {commands.map((c, k) => {
+        const [tx, ty] = c.target_zone === "dock" ? (dock ? [dock.x, dock.y] : [915, 462]) : pos(c.target_zone);
+        const col = `var(--heat-${(c.severity || "HIGH").toLowerCase()})`;
+        return (
+          <g key={k} style={{ pointerEvents: "none" }}>
+            <motion.line x1={dx + 34} y1={dy - 68} x2={tx} y2={ty} stroke={col} strokeWidth="2" strokeDasharray="7 6"
+              initial={{ opacity: 0 }} animate={{ opacity: 0.9, strokeDashoffset: reduced ? 0 : [0, -26] }}
+              transition={{ opacity: { duration: 0.4 }, strokeDashoffset: { repeat: Infinity, duration: 1, ease: "linear" } }} />
+            <motion.g initial={{ scale: 1.8, opacity: 0, x: tx, y: ty }} animate={{ scale: 1, opacity: 1, x: tx, y: ty }} transition={{ type: "spring", stiffness: 180, damping: 16 }}>
+              <circle r="26" fill="none" stroke={col} strokeWidth="2" />
+              <path d="M-36 0h14M22 0h14M0 -36v14M0 22v14" stroke={col} strokeWidth="2" />
+              {c.spotlight && <circle r="18" fill={col} opacity="0.18" />}
+            </motion.g>
+            {k === 0 && (
+              <g transform={`translate(${Math.min(tx + 34, W - 250)} ${ty < 80 ? ty + 40 : ty - 34})`}>
+                <rect width={Math.min(240, 16 + c.action.length * 9.5)} height="26" rx="4" fill={col} />
+                <text x="9" y="18" style={{ font: "600 13.5px var(--text)" }} fill="#18252a">{c.action.replace(/_/g, " ").toLowerCase()}</text>
+              </g>
+            )}
+          </g>
+        );
       })}
 
       <Drone x={dx} y={dy} reduced={reduced} />

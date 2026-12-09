@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { api, useData, useRun, useSelectedRun } from "../../lib/data";
 import { hhmm, sevColor, zoneLabel } from "../../lib/format";
@@ -44,7 +44,8 @@ export default function Alerts() {
           <h1 className="d-2">Alerts</h1>
           <p className="lede">Each alert names the rule that fired, the evidence frames, why it matters and one next step.</p>
         </div>
-        <div style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
+        <div style={{ marginLeft: "auto", display: "flex", gap: 6, alignItems: "center" }}>
+          <Link className="btn small ghost" to={`/console/report?run=${runId}`} style={{ marginRight: 8 }}>Incident report</Link>
           {[["all", "All"], ["security", "Security"], ["safety", "Drone safety"]].map(([k, l]) => (
             <button key={k} className={`chip ${filter === k ? "on" : ""}`} onClick={() => setFilter(k)}>{l}</button>
           ))}
@@ -90,13 +91,21 @@ export default function Alerts() {
                       <p style={{ margin: "0 0 16px" }}>{sel.rationale}</p>
                       <p className="label" style={{ margin: "0 0 4px" }}>Recommended action</p>
                       <p style={{ margin: "0 0 16px", fontWeight: 600 }}>{sel.recommendation}</p>
+                      {sel.response && (
+                        <div style={{ margin: "0 0 16px", padding: "10px 12px", borderLeft: `3px solid ${sevColor(sel.severity)}`, background: "var(--paper-3)", borderRadius: 3 }}>
+                          <p className="label" style={{ margin: "0 0 2px" }}>Drone response, sent automatically</p>
+                          <p style={{ margin: 0, fontWeight: 600 }}>{sel.response.text}</p>
+                          <p className="small muted" style={{ margin: "2px 0 0" }}>{[sel.response.action.replace(/_/g, " ").toLowerCase(), sel.response.spotlight && "spotlight", sel.response.siren && "siren", sel.response.record && "recording"].filter(Boolean).join(", ")}</p>
+                        </div>
+                      )}
                       <p className="small muted" style={{ margin: 0 }}>
                         Rule {sel.rule_id}. Explanation written by {sel.enriched_by === "llm" ? "the LLM analyst" : "the fact template (no LLM needed)"}.
                       </p>
                     </div>
                     <div className="plan-wrap" style={{ alignSelf: "start" }}>
                       <PropertyPlan zones={index.property.zones} dock={index.property.dock} droneZone={sel.zone || undefined}
-                        heatByZone={sel.zone ? { [sel.zone]: sel.severity } : {}} focusZone={sel.zone} showLabels={false} compact />
+                        heatByZone={sel.zone ? { [sel.zone]: sel.severity } : {}} focusZone={sel.zone} showLabels={false} compact
+                        commands={sel.response ? [{ ...sel.response, severity: sel.severity }] : []} />
                       <p className="small muted" style={{ margin: 0, padding: "6px 10px" }}>{sel.zone ? zoneLabel(index, sel.zone) : "Drone"}</p>
                     </div>
                   </div>

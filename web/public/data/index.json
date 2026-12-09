@@ -217,16 +217,16 @@
   },
   {
    "id": "08_heldout_late_courier",
-   "title": "A courier at 10:50 pm",
+   "title": "A courier at 10:50 pm (found the weakness)",
    "blurb": "Held-out test: a late delivery. Is the waiting courier a loiterer?",
    "start": "2026-12-09T22:50:00+05:30",
    "end": "2026-12-09T22:56:00+05:30",
    "frames": 7,
-   "alerts": 2,
+   "alerts": 1,
    "entities": 3,
-   "top_severity": "HIGH",
-   "split": "heldout",
-   "one_sentence": "Between 22:50 and 22:56 Vigil watched Hillcrest Residence and tracked 1 vehicle (White van) and 2 people; it raised 2 alerts, the most serious high: \u201cPerson loitering at main gate since 22:51, 22:54\u201d."
+   "top_severity": "MEDIUM",
+   "split": "dev",
+   "one_sentence": "Between 22:50 and 22:56 Vigil watched Hillcrest Residence and tracked 1 vehicle (White van) and 2 people; it raised 1 alert: \u201cUnregistered White van at main gate after hours, 22:50\u201d (medium)."
   },
   {
    "id": "09_heldout_three_visits",
@@ -240,6 +240,58 @@
    "top_severity": "MEDIUM",
    "split": "heldout",
    "one_sentence": "Between 10:00 and 16:41 Vigil watched Hillcrest Residence and tracked 1 vehicle (Red Maruti Swift \u00d73 visits) and 1 person; it raised 2 alerts, the most serious medium: \u201cUnregistered Red Maruti Swift returned (2 visits today), 12:00\u201d."
+  },
+  {
+   "id": "10_heldout_fake_courier",
+   "title": "A courier with no van",
+   "blurb": "Held-out test (v2): someone in a courier uniform lingers at the gate at 01:10 with no delivery vehicle anywhere.",
+   "start": "2026-12-10T01:08:00+05:30",
+   "end": "2026-12-10T01:16:00+05:30",
+   "frames": 9,
+   "alerts": 1,
+   "entities": 1,
+   "top_severity": "HIGH",
+   "split": "heldout",
+   "one_sentence": "Between 01:08 and 01:16 Vigil watched Hillcrest Residence and tracked 1 person; it raised 1 alert: \u201cPerson loitering at main gate since 01:10, 01:13\u201d (high)."
+  },
+  {
+   "id": "11_heldout_night_delivery",
+   "title": "Late parcel, van in the visitor bay",
+   "blurb": "Held-out test (v2): a delivery van parks in visitor parking at 22:40 and the courier waits at the gate.",
+   "start": "2026-12-10T22:38:00+05:30",
+   "end": "2026-12-10T22:47:00+05:30",
+   "frames": 10,
+   "alerts": 1,
+   "entities": 2,
+   "top_severity": "MEDIUM",
+   "split": "heldout",
+   "one_sentence": "Between 22:38 and 22:47 Vigil watched Hillcrest Residence and tracked 1 vehicle (White van) and 1 person; it raised 1 alert: \u201cUnregistered White van at visitor parking after hours, 22:40\u201d (medium)."
+  },
+  {
+   "id": "12_heldout_fence_walker",
+   "title": "A dog walker along the fence",
+   "blurb": "Held-out test (v2): a man with a dog walks along the perimeter fence at 23:20.",
+   "start": "2026-12-10T23:18:00+05:30",
+   "end": "2026-12-10T23:23:00+05:30",
+   "frames": 6,
+   "alerts": 1,
+   "entities": 2,
+   "top_severity": "CRITICAL",
+   "split": "heldout",
+   "one_sentence": "Between 23:18 and 23:23 Vigil watched Hillcrest Residence and tracked 1 person; it raised 1 alert: \u201cPerson in restricted area (perimeter fence), 23:20\u201d (critical)."
+  },
+  {
+   "id": "13_heldout_two_blue_cars",
+   "title": "Two different blue cars",
+   "blurb": "Held-out test (v2): a blue Hyundai Creta and a blue Maruti Swift each visit once. They must not be merged.",
+   "start": "2026-12-10T10:00:00+05:30",
+   "end": "2026-12-10T12:40:00+05:30",
+   "frames": 6,
+   "alerts": 0,
+   "entities": 2,
+   "top_severity": null,
+   "split": "heldout",
+   "one_sentence": "Between 10:00 and 12:40 Vigil watched Hillcrest Residence and tracked 2 vehicles (Blue Hyundai Creta, Blue Maruti Swift); nothing needed an alert."
   }
  ],
  "rules": [
@@ -366,6 +418,6 @@
    "dwell_min": null
   }
  ],
- "generated_at": "2026-12-10 02:44",
+ "generated_at": "2026-12-10 03:42",
  "llm_enabled": false
 }

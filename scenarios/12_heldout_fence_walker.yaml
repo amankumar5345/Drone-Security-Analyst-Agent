@@ -1,0 +1,17 @@
+id: 12_heldout_fence_walker
+split: heldout
+title: "A dog walker along the fence"
+blurb: "Held-out test (v2): a man with a dog walks along the perimeter fence at 23:20."
+start: "2026-12-10T23:18:00+05:30"
+interval_s: 60
+frames:
+  - {telemetry: {zone: perimeter_fence, alt_m: 45, battery_pct: 69, drone_state: PATROL, heading_deg: 0, speed_mps: 3}, description: "No activity along the perimeter fence"}
+  - {description: "No activity along the perimeter fence"}
+  - {description: "Man walking a dog along the perimeter fence"}
+  - {description: "Man and dog walking along the perimeter fence"}
+  - {description: "Man with dog standing near the perimeter fence"}
+  - {description: "No activity along the perimeter fence"}
+ground_truth:
+  alerts:
+    - {rule: SEC_RESTRICTED, zone: perimeter_fence, at: "23:20"}
+  entities: []

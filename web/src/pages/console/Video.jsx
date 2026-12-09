@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { api, cacheRun, isUploadRun, useData, useRun } from "../../lib/data";
+import { api, cacheRun, isUploadRun, mediaUrl, useData, useRun } from "../../lib/data";
 import { grabFrame, loadDetector, markMotion, openVideo, planTimes, vehicleColour, VEHICLES } from "../../lib/videoAnalyze";
 import { sevColor } from "../../lib/format";
 import { DetChips, Empty, FrameImage, Sev } from "../../components/ui";
@@ -26,6 +26,60 @@ function Stage({ label, state, detail }) {
   );
 }
 
+async function toDataUrl(url) {
+  const blob = await (await fetch(mediaUrl(url))).blob();
+  return new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
+}
+
+function SaveRun({ run }) {
+  const [state, setState] = useState(null);
+  const save = async () => {
+    setState("Packing frames");
+    try {
+      const frames = [];
+      for (const f of run.frames) frames.push({ ...f, image_data: f.image_url ? await toDataUrl(f.image_url) : null });
+      const blob = new Blob([JSON.stringify({ ...run, frames })], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `vigil-run-${(run.scenario?.title || "footage").toLowerCase().replace(/[^a-z0-9]+/g, "-")}.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      setState("Saved. Add it to the project with: python scripts/import_upload.py <file> then python scripts/build.py");
+    } catch (e) { setState(`Could not save: ${e.message}`); }
+  };
+  return (
+    <div>
+      <button className="btn small ghost" onClick={save}>Save as a demo run</button>
+      {state && <p className="small muted" style={{ margin: "6px 0 0", maxWidth: "60ch" }}>{state}</p>}
+    </div>
+  );
+}
+
+function SavedFootage() {
+  const { index } = useData();
+  const saved = (index?.scenarios || []).filter((s) => s.split === "video");
+  if (!saved.length) return null;
+  return (
+    <section className="sheet" style={{ marginBottom: 28 }}>
+      <h2 className="d-4" style={{ margin: "0 0 10px" }}>Saved footage</h2>
+      <div style={{ display: "grid", gap: 8 }}>
+        {saved.map((s) => (
+          <div key={s.id} className="alert-row" style={{ "--c": "var(--clear)", cursor: "default" }}>
+            <span className="bar" />
+            <span style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
+              <span><span className="t">{s.title}</span><span className="small muted" style={{ display: "block" }}>{s.one_sentence}</span></span>
+              <span style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
+                <Link className="btn small" to={`/console/replay?run=${s.id}`}>Replay</Link>
+                <Link className="btn small ghost" to={`/console/ask?run=${s.id}`}>Ask</Link>
+              </span>
+            </span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function Results({ runId }) {
   const { run, error } = useRun(runId);
   if (error) return <Empty title="This upload has expired">Uploaded videos are kept for two hours on the free server. Upload the clip again to analyse it.</Empty>;
@@ -42,7 +96,9 @@ function Results({ runId }) {
             <Link className="btn" to={`/console/replay${q}`}>Replay on the plan</Link>
             <Link className="btn ghost" to={`/console/ask${q}`}>Ask about this video</Link>
             <Link className="btn ghost" to={`/console/index${q}`}>Search its frames</Link>
+            <Link className="btn ghost" to={`/console/report${q}`}>Incident report</Link>
           </div>
+          <div style={{ marginTop: 14 }}><SaveRun run={run} /></div>
         </div>
         <div>
           <p className="label" style={{ margin: "0 0 6px" }}>Alerts</p>
@@ -155,6 +211,7 @@ export default function Video() {
         </div>
       </div>
 
+      {!busy && !resultRun && <SavedFootage />}
       {!busy && (
         <form className="panel panel-pad" onSubmit={(e) => { e.preventDefault(); run(); }} style={{ display: "grid", gap: 18, marginBottom: 28 }}>
           <label

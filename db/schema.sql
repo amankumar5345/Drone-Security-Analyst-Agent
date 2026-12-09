@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE TABLE IF NOT EXISTS alerts (
   alert_id TEXT PRIMARY KEY, run_id TEXT, rule_id TEXT, category TEXT, severity TEXT, status TEXT,
   first_ts TEXT, last_ts TEXT, count INTEGER, entity_id TEXT, zone TEXT, text TEXT,
-  evidence_json TEXT, rationale TEXT, recommendation TEXT, enriched_by TEXT
+  evidence_json TEXT, rationale TEXT, recommendation TEXT, enriched_by TEXT, response_json TEXT
 );
 CREATE TABLE IF NOT EXISTS summaries (
   id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT, scope TEXT, from_ts TEXT, to_ts TEXT, text TEXT
@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS summaries (
 CREATE INDEX IF NOT EXISTS ix_frames_run_ts ON frames(run_id, ts);
 CREATE INDEX IF NOT EXISTS ix_det_run_class ON detections(run_id, obj_class, subtype);
 CREATE INDEX IF NOT EXISTS ix_det_entity ON detections(entity_id);
+CREATE INDEX IF NOT EXISTS ix_det_frame ON detections(frame_id);
 CREATE INDEX IF NOT EXISTS ix_events_run ON events(run_id, kind, ts);
 CREATE INDEX IF NOT EXISTS ix_alerts_run ON alerts(run_id, severity, status);
 

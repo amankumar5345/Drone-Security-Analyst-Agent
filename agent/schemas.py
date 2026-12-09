@@ -69,6 +69,7 @@ class Alert(BaseModel):
     rationale: Optional[str] = None
     recommendation: Optional[str] = None
     enriched_by: str = "template"
+    response: Optional[dict] = None            # drone command issued for this alert
 
 
 FrameInput.model_rebuild()

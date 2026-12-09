@@ -1,0 +1,71 @@
+[
+ {
+  "label": "v1, before delivery context",
+  "when": "2026-12-10 03:35",
+  "dev": {
+   "precision": 0.938,
+   "recall": 1.0,
+   "f1": 0.968,
+   "tp": 15,
+   "fp": 1,
+   "fn": 0,
+   "false_alerts_per_hour": 0.06,
+   "mean_latency_min": 0.0,
+   "visit_accuracy": 1.0,
+   "alerts_total": 16,
+   "footage_hours": 17.1
+  },
+  "heldout": {
+   "precision": 0.833,
+   "recall": 1.0,
+   "f1": 0.909,
+   "tp": 5,
+   "fp": 1,
+   "fn": 0,
+   "false_alerts_per_hour": 0.1,
+   "mean_latency_min": 0.0,
+   "visit_accuracy": 1.0,
+   "alerts_total": 6,
+   "footage_hours": 9.72
+  },
+  "errors": {
+   "08_heldout_late_courier": [
+    "Person loitering at main gate since 22:51, 22:54."
+   ],
+   "11_heldout_night_delivery": [
+    "Person loitering at main gate since 22:41, 22:44."
+   ]
+  }
+ },
+ {
+  "label": "v2, courier + delivery van context",
+  "when": "2026-12-10 03:35",
+  "dev": {
+   "precision": 1.0,
+   "recall": 1.0,
+   "f1": 1.0,
+   "tp": 15,
+   "fp": 0,
+   "fn": 0,
+   "false_alerts_per_hour": 0.0,
+   "mean_latency_min": 0.0,
+   "visit_accuracy": 1.0,
+   "alerts_total": 15,
+   "footage_hours": 17.1
+  },
+  "heldout": {
+   "precision": 1.0,
+   "recall": 1.0,
+   "f1": 1.0,
+   "tp": 5,
+   "fp": 0,
+   "fn": 0,
+   "false_alerts_per_hour": 0.0,
+   "mean_latency_min": 0.0,
+   "visit_accuracy": 1.0,
+   "alerts_total": 5,
+   "footage_hours": 9.72
+  },
+  "errors": {}
+ }
+]

@@ -121,7 +121,7 @@ class AgentSession:
         present = sum(1 for e in self.tracker.entities if e.status == "present")
         for o in observations:
             o.det.entity_id = o.entity.entity_id
-            for hit in self.rules.check_observation(o, ts):
+            for hit in self.rules.check_observation(o, ts, self.tracker.entities):
                 status, a = self.alerts.handle(hit)
                 if status in ("new", "escalated"):
                     self.analyst.enrich(a, hit.facts, [e["log_text"] for e in self.event_log], present)

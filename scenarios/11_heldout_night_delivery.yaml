@@ -1,0 +1,21 @@
+id: 11_heldout_night_delivery
+split: heldout
+title: "Late parcel, van in the visitor bay"
+blurb: "Held-out test (v2): a delivery van parks in visitor parking at 22:40 and the courier waits at the gate."
+start: "2026-12-10T22:38:00+05:30"
+interval_s: 60
+frames:
+  - {telemetry: {zone: parking, alt_m: 38, battery_pct: 64, drone_state: PATROL, heading_deg: 90, speed_mps: 2}, description: "No activity in visitor parking"}
+  - {description: "No activity in visitor parking"}
+  - {description: "White delivery van pulls into visitor parking"}
+  - {description: "White van parked in visitor parking; courier walking to the main gate"}
+  - {description: "Courier in uniform waiting at the main gate holding a parcel", telemetry: {zone: main_gate}}
+  - {description: "Courier in uniform waiting at the main gate"}
+  - {description: "Courier in uniform standing at main gate, ringing the bell"}
+  - {description: "Courier in uniform standing at main gate"}
+  - {description: "Courier leaves the parcel at the gate and walks back to visitor parking"}
+  - {description: "White van leaving visitor parking", telemetry: {zone: parking}}
+ground_truth:
+  alerts:
+    - {rule: SEC_AFTERHOURS_VEHICLE, zone: parking, at: "22:40"}
+  entities: []

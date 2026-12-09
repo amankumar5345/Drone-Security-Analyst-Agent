@@ -135,7 +135,7 @@ export default function Replay() {
   useEffect(() => {
     if (!rx) return;
     if (i > prevI.current) for (const a of rx.alerts) if (a.i > prevI.current && a.i <= i && playing) {
-      push({ severity: a.severity, title: a.text.replace(/ — .*/, ""), body: a.recommendation });
+      push({ severity: a.severity, title: a.text.replace(/ — .*/, ""), body: a.response ? `Drone: ${a.response.text}` : a.recommendation });
     }
     prevI.current = i;
   }, [i, rx]); // eslint-disable-line
@@ -149,6 +149,10 @@ export default function Replay() {
   const heat = { ...st.heatByZone };
   if (live) for (const a of live.all_alerts || []) if (a.zone && a.status !== "RESOLVED" && (!heat[a.zone] || SEV.indexOf(a.severity) > SEV.indexOf(heat[a.zone]))) heat[a.zone] = a.severity;
   const droneZone = live?.frame?.telemetry?.zone || st.droneZone;
+  const responses = [...st.alerts].filter((a) => a.response && (Math.min(i, run.frames.length - 1) - a.i < 6))
+    .sort((a, b) => b.i - a.i).slice(0, 3);
+  const liveResponses = (live?.alerts || []).filter((a) => a.response && a.change !== "updated");
+  const commands = [...liveResponses, ...responses].map((a) => ({ ...a.response, severity: a.severity }));
   const recent = [...st.events].sort((a, b) => b.i - a.i || b.event_id.localeCompare(a.event_id)).slice(0, 40);
 
   return (
@@ -163,7 +167,7 @@ export default function Replay() {
         <div>
           <div className="plan-wrap">
             <PropertyPlan zones={index.property.zones} dock={index.property.dock} droneZone={droneZone} trail={st.trail}
-              present={st.present} heatByZone={heat} />
+              present={st.present} heatByZone={heat} commands={commands} />
           </div>
           <div className="controls">
             <button className="icon-btn" onClick={() => { setI(0); setPlaying(false); }} aria-label="Back to start"><IconBack /></button>
@@ -192,6 +196,21 @@ export default function Replay() {
                 <div><span className="num word">{t ? t.drone_state.charAt(0) + t.drone_state.slice(1).toLowerCase() : "No signal"}</span><span className="small muted">State</span></div>
               </div>
             </motion.div>
+          </AnimatePresence>
+          <AnimatePresence>
+            {commands.length > 0 && (
+              <motion.section initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="panel panel-pad"
+                style={{ borderColor: `var(--heat-${commands[0].severity.toLowerCase()})` }}>
+                <h2 className="d-4" style={{ margin: "0 0 8px" }}>Drone response</h2>
+                {commands.map((c, k) => (
+                  <div key={k} style={{ display: "grid", gridTemplateColumns: "auto minmax(0,1fr)", gap: 12, alignItems: "baseline", padding: "6px 0", borderTop: k ? "1px solid var(--line)" : 0 }}>
+                    <span className="chip" style={{ background: `var(--heat-${c.severity.toLowerCase()})`, borderColor: "transparent", color: "#18252a", fontWeight: 600 }}>{c.action.replace(/_/g, " ").toLowerCase()}</span>
+                    <span>{c.text}<span className="small muted" style={{ display: "block" }}>{[c.spotlight && "Spotlight", c.siren && "Siren", c.record && "Recording", c.alt_m && `${c.alt_m} m`].filter(Boolean).join(", ")}</span></span>
+                  </div>
+                ))}
+                <p className="small muted" style={{ margin: "8px 0 0" }}>Simulated command. A real dock would receive it through its mission API.</p>
+              </motion.section>
+            )}
           </AnimatePresence>
           <section>
             <h2 className="d-4" style={{ margin: "0 0 8px" }}>Agent log</h2>
