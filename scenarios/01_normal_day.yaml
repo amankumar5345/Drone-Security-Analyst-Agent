@@ -1,0 +1,24 @@
+id: 01_normal_day
+title: "An ordinary Tuesday"
+blurb: "Owner leaves and returns, the gardener works, a parcel arrives. The test: stay quiet."
+start: "2026-12-08T08:00:00+05:30"
+frames:
+  - {t: "08:00", telemetry: {zone: garage, alt_m: 35, battery_pct: 96, drone_state: PATROL, heading_deg: 210, speed_mps: 4}, description: "White Toyota Innova parked in garage"}
+  - {t: "08:05", description: "White Toyota Innova reversing down the driveway", telemetry: {zone: driveway}}
+  - {t: "08:06", description: "White Toyota Innova leaving through the main gate", telemetry: {zone: main_gate}}
+  - {t: "09:30", description: "Gardener on a black Honda scooter entering through main gate", telemetry: {zone: main_gate, battery_pct: 92}}
+  - {t: "09:32", description: "Black Honda scooter parked at driveway; gardener walking to the lawn", telemetry: {zone: driveway}}
+  - {t: "09:40", description: "Gardener watering plants in the backyard", telemetry: {zone: backyard}}
+  - {t: "11:40", description: "Delivery van at main gate; courier carrying package to front door", telemetry: {zone: main_gate, battery_pct: 88}}
+  - {t: "11:41", description: "Parcel left on doorstep; courier walking back to the gate", telemetry: {zone: front_door}}
+  - {t: "11:43", description: "Delivery van leaving through main gate", telemetry: {zone: main_gate}}
+  - {t: "12:05", description: "Gardener picks up the parcel from the front door", telemetry: {zone: front_door}}
+  - {t: "12:30", description: "Gardener leaving on black Honda scooter through the main gate", telemetry: {zone: main_gate, battery_pct: 84}}
+  - {t: "18:40", description: "White Toyota Innova entering through the main gate", telemetry: {zone: main_gate, battery_pct: 97}}
+  - {t: "18:42", description: "White Toyota Innova parked in garage", telemetry: {zone: garage}}
+  - {t: "19:00", description: "No activity on the driveway", telemetry: {zone: driveway}}
+ground_truth:
+  alerts: []
+  entities:
+    - {match: "Innova", visits: 2}
+    - {match: "Honda", visits: 1}

@@ -1,0 +1,27 @@
+# Property profile: the agent's model of the place it guards.
+# Map coordinates (x, y) are in a 1000 x 640 plan used by the dashboard.
+name: Hillcrest Residence
+timezone: "+05:30"
+after_hours: ["22:00", "05:00"]
+delivery_window: ["08:00", "20:00"]
+telemetry_interval_s: 60
+altitude_band_m: [20, 120]
+dock: {x: 915, y: 462, lat: 18.52010, lon: 73.85710}
+geofence:          # lat/lon bounding box of the property
+  lat: [18.51960, 18.52130]
+  lon: [73.85560, 73.85740]
+
+zones:
+  main_gate:       {label: "Main gate",       restricted: false, public_edge: true,  x: 500, y: 588, lat: 18.51975, lon: 73.85650}
+  parking:         {label: "Visitor parking", restricted: false, public_edge: true,  x: 800, y: 540, lat: 18.51985, lon: 73.85690}
+  driveway:        {label: "Driveway",        restricted: false, public_edge: false, x: 500, y: 470, lat: 18.52010, lon: 73.85650}
+  garage:          {label: "Garage",          restricted: false, public_edge: false, x: 265, y: 400, lat: 18.52030, lon: 73.85600}
+  front_door:      {label: "Front door",      restricted: false, public_edge: false, x: 585, y: 398, lat: 18.52045, lon: 73.85660}
+  backyard:        {label: "Backyard",        restricted: true,  public_edge: false, x: 470, y: 140, lat: 18.52100, lon: 73.85640}
+  shed:            {label: "Tool shed",       restricted: true,  public_edge: false, x: 850, y: 120, lat: 18.52110, lon: 73.85710}
+  perimeter_fence: {label: "Perimeter fence", restricted: true,  public_edge: true,  x: 78, y: 300, lat: 18.52070, lon: 73.85570}
+
+# Vehicles the owner has registered. Rules marked exclude_known will not fire for these.
+allowlist:
+  - {obj_class: vehicle, subtype: car, color: white, make: Toyota, model: Innova, label: "Owner's white Toyota Innova"}
+  - {obj_class: vehicle, subtype: motorbike, color: black, make: Honda, label: "Gardener's black Honda scooter"}

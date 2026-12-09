@@ -1,0 +1,96 @@
+import { useEffect } from "react";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { AnimatePresence, motion } from "framer-motion";
+import { useData, useRun, useSelectedRun } from "../../lib/data";
+import { isNightRun, spanLabel } from "../../lib/format";
+import { IconAlert, IconAsk, IconChart, IconFilm, IconFlow, IconIndex, IconPlan, IconReplay, IconSettings, IconVisitors, Mark } from "../../components/Icons";
+import { ErrorNote } from "../../components/ui";
+
+const NAV = [
+  ["", "Overview", IconPlan],
+  ["replay", "Replay", IconReplay],
+  ["alerts", "Alerts", IconAlert],
+  ["visitors", "Visitors", IconVisitors],
+  ["index", "Frame index", IconIndex],
+  ["ask", "Ask", IconAsk],
+  ["video", "Real video", IconFilm],
+  ["evaluation", "Evaluation", IconChart],
+  ["settings", "Settings", IconSettings],
+];
+
+export function StatusPill() {
+  const { health, recheck } = useData();
+  const s = health.state;
+  const text = { online: "Agent online", waking: "Agent waking up", offline: "Agent offline, showing saved runs", checking: "Checking agent" }[s];
+  return (
+    <button className={`status ${s}`} onClick={recheck} style={{ background: "none", border: 0, cursor: "pointer", padding: 0 }}
+      title={s === "online" ? `${health.data?.frames_indexed} frames indexed` : "Free hosting sleeps when idle. Click to check again."}>
+      <i />{text}
+    </button>
+  );
+}
+
+export default function ConsoleLayout() {
+  const { index, error, prefs } = useData();
+  const [runId, setRun] = useSelectedRun();
+  const { run } = useRun(runId);
+  const loc = useLocation();
+  const scenario = index?.scenarios.find((s) => s.id === runId);
+  const night = prefs.theme === "night" || (prefs.theme === "auto" && isNightRun(scenario));
+  const openAlerts = run?.alerts.filter((a) => a.status !== "RESOLVED").length || 0;
+  const q = `?run=${runId}`;
+
+  useEffect(() => {
+    document.documentElement.dataset.time = night ? "night" : "day";
+    document.documentElement.dataset.motion = prefs.motion;
+  }, [night, prefs.motion]);
+  useEffect(() => { document.title = `${scenario?.title || "Console"}: Vigil`; }, [scenario]);
+
+  if (error) return <div className="page"><ErrorNote error={error} onRetry={() => location.reload()} /></div>;
+
+  return (
+    <div className="console grain">
+      <aside className="rail" aria-label="Console">
+        <Link to="/" className="brand" style={{ color: "var(--ink)", "--mark-fill": "var(--paper)" }}><Mark size={24} /> Vigil</Link>
+        {NAV.map(([to, label, Icon]) => (
+          <NavLink key={to} end={to === ""} to={`/console${to ? "/" + to : ""}${q}`} className={({ isActive }) => `nav${isActive ? " active" : ""}`}>
+            <Icon /> {label}
+            {to === "alerts" && openAlerts > 0 && <span className="badge">{openAlerts}</span>}
+          </NavLink>
+        ))}
+        <NavLink to="/how" className="nav"><IconFlow /> How it works</NavLink>
+        <div className="rail-foot">
+          <p style={{ margin: "0 0 4px", fontWeight: 600, color: "var(--ink)" }}>{index?.property?.name || "Loading"}</p>
+          <p style={{ margin: 0 }}>{night ? "Night watch. After-hours rules are active." : "Day watch. Deliveries and the gardener are expected."}</p>
+        </div>
+      </aside>
+
+      <div className="main">
+        <header className="topbar">
+          <div className="mission">
+            <label htmlFor="mission" className="small muted">Run</label>
+            <select id="mission" value={runId} onChange={(e) => setRun(e.target.value)}>
+              {index?.scenarios.map((s) => <option key={s.id} value={s.id}>{s.title}{s.split === "heldout" ? " (held-out test)" : ""}</option>)}
+            </select>
+          </div>
+          {scenario && <span className="clock">{spanLabel(scenario.start, scenario.end)}</span>}
+          <span style={{ marginLeft: "auto" }}><StatusPill /></span>
+        </header>
+        <AnimatePresence mode="wait">
+          <motion.main key={loc.pathname} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+            transition={{ duration: 0.22 }}>
+            <Outlet />
+          </motion.main>
+        </AnimatePresence>
+      </div>
+
+      <nav className="mobile-tabs" aria-label="Console">
+        {NAV.map(([to, label, Icon]) => (
+          <NavLink key={to} end={to === ""} to={`/console${to ? "/" + to : ""}${q}`} className={({ isActive }) => (isActive ? "active" : "")}>
+            <Icon /> {label}
+          </NavLink>
+        ))}
+      </nav>
+    </div>
+  );
+}

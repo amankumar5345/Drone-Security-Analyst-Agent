@@ -1,0 +1,103 @@
+"""Deterministic rules engine.
+
+Rules live in config/rules.yaml. Each rule is a set of conditions over an observation
+(a tracked object in a frame, with memory: dwell time, visit count, known/unknown) or over
+a telemetry event. Pure functions, so every rule is unit-testable.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+
+from agent.config import Property, hhmm
+from agent.tracker import Observation
+
+
+@dataclass
+class RuleHit:
+    rule: dict
+    key: str
+    ts: datetime
+    zone: str | None
+    entity_id: str | None
+    frame_id: str
+    text: str
+    facts: dict
+
+
+@dataclass
+class Suppressed:
+    rule_id: str
+    entity_label: str
+    reason: str
+    ts: str
+
+
+def _as_list(v) -> list:
+    return v if isinstance(v, list) else [v]
+
+
+class RulesEngine:
+    def __init__(self, prop: Property, cfg: dict):
+        self.prop = prop
+        self.rules = cfg["rules"]
+        self.suppressed: list[Suppressed] = []
+
+    def _text(self, rule: dict, **kw) -> str:
+        subj = kw.get("subject", "")
+        return rule["text"].format(Subject=subj[:1].upper() + subj[1:], **kw)
+
+    def check_observation(self, o: Observation, ts: datetime) -> list[RuleHit]:
+        hits = []
+        ent, det = o.entity, o.det
+        for r in self.rules:
+            if r["trigger"] != "observation":
+                continue
+            if ent.obj_class not in _as_list(r["obj_class"]):
+                continue
+            if "zones" in r and o.zone not in r["zones"]:
+                continue
+            if "actions" in r and det.action not in r["actions"]:
+                continue
+            if det.action and det.action in r.get("exclude_actions", []):
+                continue
+            if not self.prop.in_window(ts, r.get("window", "any")):
+                continue
+            if "dwell_min" in r and o.dwell_min < r["dwell_min"]:
+                continue
+            visits = len(ent.visits)
+            if "visit_count_gte" in r and visits < r["visit_count_gte"]:
+                continue
+            if r.get("new_visit_only") and not o.is_new_visit:
+                continue
+            if r.get("exclude_known") and ent.known:
+                self.suppressed.append(Suppressed(r["id"], ent.label, f"registered: {ent.known_label}", ts.isoformat()))
+                continue
+            zone_label = self.prop.zone_label(o.zone)
+            dedupe_by = r.get("dedupe_by", "entity")
+            key = f"{r['id']}|{o.zone if dedupe_by == 'zone' else ent.entity_id}"
+            facts = {"subject": ent.label if ent.obj_class in ("person", "vehicle") else ent.label.lower(),
+                     "zone": zone_label.lower(), "hhmm": hhmm(ts), "visits": visits,
+                     "dwell_min": round(o.dwell_min, 1), "since": hhmm(ent.zone_since) if ent.zone_since else hhmm(ts),
+                     "action": det.action, "restricted": self.prop.is_restricted(o.zone),
+                     "after_hours": self.prop.in_window(ts, "after_hours"),
+                     "visit_times": [hhmm(v.start_ts) for v in ent.visits], "confidence": det.confidence,
+                     "entity_label": ent.label, "obj_class": ent.obj_class}
+            text = self._text(r, **facts)
+            if r["id"] == "SEC_LOITER":
+                text = f"Person loitering at {zone_label.lower()} since {facts['since']}, {facts['hhmm']}."
+            hits.append(RuleHit(r, key, ts, o.zone, ent.entity_id, o.frame_id, text, facts))
+        return hits
+
+    def check_telemetry(self, ev: dict, frame_id: str, zone: str | None) -> list[RuleHit]:
+        hits = []
+        for r in self.rules:
+            if r["trigger"] != "telemetry" or r["event"] != ev["kind"]:
+                continue
+            facts = {"hhmm": hhmm(ev["ts"]), **ev.get("data", {}), "zone": self.prop.zone_label(zone).lower()}
+            facts.setdefault("battery", "?")
+            facts.setdefault("gap_s", "?")
+            facts.setdefault("alt_m", "?")
+            hits.append(RuleHit(r, f"{r['id']}|drone", ev["ts"], zone, None, frame_id,
+                                r["text"].format(**facts), facts))
+        return hits

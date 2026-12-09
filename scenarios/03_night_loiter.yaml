@@ -1,0 +1,26 @@
+id: 03_night_loiter
+title: "Midnight at the main gate"
+blurb: "A person in a dark hoodie lingers at the gate just after midnight."
+start: "2026-12-08T23:55:00+05:30"
+interval_s: 60
+frames:
+  - {telemetry: {zone: driveway, alt_m: 45, battery_pct: 78, drone_state: PATROL, heading_deg: 160, speed_mps: 3}, description: "Quiet driveway, no activity"}
+  - {description: "No activity at main gate", telemetry: {zone: main_gate}}
+  - {description: "Stray dog wandering near visitor parking", telemetry: {zone: parking}}
+  - {description: "Person in dark hoodie approaching the main gate", telemetry: {zone: main_gate, drone_state: HOVER, speed_mps: 0}}
+  - {description: "Person in dark hoodie standing near main gate"}
+  - {description: "Person in dark hoodie peering through the main gate"}
+  - {description: "Person in dark hoodie standing near main gate"}
+  - {description: "Person in dark hoodie pacing at the main gate"}
+  - {description: "Person in dark hoodie standing near main gate, looking at the house"}
+  - {description: "Person in dark hoodie standing near main gate"}
+  - {description: "Person in dark hoodie standing near main gate"}
+  - {description: "Person in dark hoodie leaving the main gate area", telemetry: {zone: main_gate}}
+  - {description: "No activity at main gate"}
+  - {description: "Quiet driveway, no activity", telemetry: {zone: driveway, drone_state: PATROL, speed_mps: 3}}
+  - {description: "No activity at main gate", telemetry: {zone: main_gate}}
+ground_truth:
+  alerts:
+    - {rule: SEC_LOITER, zone: main_gate, at: "00:01"}
+  entities:
+    - {match: "hoodie", visits: 1}

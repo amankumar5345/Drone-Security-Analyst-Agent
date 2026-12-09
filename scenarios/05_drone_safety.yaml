@@ -1,0 +1,31 @@
+id: 05_drone_safety
+title: "A rough night for the drone"
+blurb: "Battery drains, the link drops, wind pushes the drone off the property."
+start: "2026-12-09T02:00:00+05:30"
+interval_s: 60
+frames:
+  - {telemetry: {zone: driveway, alt_m: 45, battery_pct: 31, drone_state: PATROL, heading_deg: 90, speed_mps: 4, signal_dbm: -62}, description: "Quiet driveway, no activity"}
+  - {telemetry: {zone: garage, battery_pct: 30}, description: "No activity near garage"}
+  - {telemetry: {zone: backyard, battery_pct: 28.5}, description: "Backyard quiet"}
+  - {telemetry: {zone: shed, battery_pct: 27}, description: "No activity at shed"}
+  - {telemetry: {zone: backyard, battery_pct: 25.5}, description: "Backyard quiet"}
+  - {telemetry: {zone: backyard, battery_pct: 24, signal_dbm: -80}, description: "Backyard quiet"}
+  - {telemetry: {zone: perimeter_fence, battery_pct: 22.5, signal_dbm: -88}, description: "No activity along the fence"}
+  - {telemetry: null, description: "Frame received without telemetry"}
+  - {telemetry: null, description: "Frame received without telemetry"}
+  - {telemetry: null, description: "Frame received without telemetry"}
+  - {telemetry: {zone: perimeter_fence, battery_pct: 17.5, signal_dbm: -70}, description: "No activity along the fence"}
+  - {telemetry: {zone: perimeter_fence, battery_pct: 16, wind_note: gusty}, description: "Trees swaying, no activity"}
+  - {telemetry: {zone: perimeter_fence, battery_pct: 14.5}, description: "No activity"}
+  - {telemetry: {zone: perimeter_fence, lat: 18.52151, lon: 73.85548, battery_pct: 13.5}, description: "Neighbour's roof in view, no activity"}
+  - {telemetry: {zone: perimeter_fence, lat: 18.52120, lon: 73.85575, alt_m: 135, battery_pct: 12.5}, description: "Wide view of the property"}
+  - {telemetry: {zone: driveway, alt_m: 40, battery_pct: 11.5, drone_state: RTD}, description: "Returning to dock"}
+  - {telemetry: {zone: parking, alt_m: 0, battery_pct: 11, drone_state: DOCKED, speed_mps: 0}, description: "Drone docked, charging"}
+ground_truth:
+  alerts:
+    - {rule: SAF_BATTERY_LOW, at: "02:05"}
+    - {rule: SAF_TELEMETRY_GAP, at: "02:09"}
+    - {rule: SAF_BATTERY_CRITICAL, at: "02:12"}
+    - {rule: SAF_GEOFENCE, at: "02:13"}
+    - {rule: SAF_ALTITUDE, at: "02:14"}
+  entities: []

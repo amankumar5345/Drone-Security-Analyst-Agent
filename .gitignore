@@ -1,0 +1,9 @@
+.venv/
+.env
+__pycache__/
+.pytest_cache/
+web/node_modules/
+web/dist/
+data/video/*.mp4
+*.sqlite-wal
+*.sqlite-shm

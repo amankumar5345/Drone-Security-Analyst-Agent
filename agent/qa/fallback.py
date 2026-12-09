@@ -1,0 +1,107 @@
+"""Deterministic Q&A when no LLM is available: intent router -> the same tools -> templated answer."""
+from __future__ import annotations
+
+import re
+
+from agent.qa.tools import call_tool
+
+OBJ_WORDS = r"(trucks?|cars?|vans?|vehicles?|people|persons?|person|man|men|bikes?|scooters?|motorbikes?|dogs?|animals?|packages?|parcels?|smoke|fire|f150|innova|swift|hoodie)"
+COLOR = r"(red|blue|white|black|grey|gray|silver|green|yellow)"
+
+
+def _times(q: str) -> tuple[str | None, str | None]:
+    t = re.findall(r"\b(\d{1,2}:\d{2})\b", q)
+    if "midnight" in q:
+        return "23:30", "00:30"
+    if re.search(r"\b(night|after hours|after dark)\b", q):
+        return "22:00", "05:00"
+    if len(t) >= 2:
+        return t[0], t[1]
+    if len(t) == 1:
+        if re.search(r"\b(after|since)\b", q):
+            return t[0], None
+        if re.search(r"\bbefore\b", q):
+            return None, t[0]
+        h, m = (int(x) for x in t[0].split(":"))
+        return f"{h:02d}:{max(m - 5, 0):02d}", f"{h:02d}:{min(m + 5, 59):02d}"
+    return None, None
+
+
+def answer(conn, run_id: str, question: str) -> dict:
+    q = question.lower().strip()
+    cites: list[str] = []
+
+    has_scope = bool(re.search(r"\b(gate|garage|driveway|backyard|shed|fence|door|parking|\d{1,2}:\d{2}|midnight)\b", q))
+    if re.search(r"\b(summar|what happened|overview|recap)", q) and not has_scope:
+        s = call_tool(conn, run_id, "get_summary", {})["summaries"]
+        sent = next((x["text"] for x in s if x["scope"] == "sentence"), "")
+        para = next((x["text"] for x in s if x["scope"] == "run"), "")
+        return {"answer": sent if sent in para else f"{sent} {para}", "citations": [], "tools": ["get_summary"]}
+
+    if re.search(r"\balerts?\b|\bwarn|\bincident|\bthreat|\bdanger|\bwrong\b", q):
+        sev = next((s for s in ("critical", "high", "medium", "low") if s in q), None)
+        cat = "safety" if re.search(r"safety|drone|battery", q) else "security" if "security" in q else None
+        al = call_tool(conn, run_id, "list_alerts", {"severity": sev, "category": cat})["alerts"]
+        if not al:
+            return {"answer": "No alerts matched. The agent did not need to raise one.", "citations": [], "tools": ["list_alerts"]}
+        lines = [f"{a['time']}, {a['severity'].lower()}: {a['text']} Next step: {a['recommendation']}" for a in al]
+        cites = [fid for a in al for fid in a["frame_ids"][:1]]
+        return {"answer": f"{len(al)} alert{'s' if len(al) > 1 else ''}:\n" + "\n".join(lines), "citations": cites,
+                "tools": ["list_alerts"]}
+
+    if re.search(r"what (objects|things|did you see)|which objects|what was (in|seen)|what did (it|the drone|vigil) see|how many (objects|things)", q):
+        c = call_tool(conn, run_id, "count_objects", {})
+        parts = []
+        for cls, items in c["by_class"].items():
+            names = ", ".join(f"{i['label']}{' (' + str(i['visits']) + ' visits)' if i['visits'] > 1 else ''}" for i in items)
+            noun = ("people" if cls == "person" else cls + "s") if len(items) > 1 and cls not in ("smoke", "fire") else cls
+            parts.append(f"{len(items)} {noun}: {names}")
+        ents = call_tool(conn, run_id, "search_entities", {})["entities"]
+        cites = [e["visits"][0]["frame_ids"][0] for e in ents if e["visits"] and e["visits"][0]["frame_ids"]][:6]
+        body = "; ".join(parts) if parts else "nothing — the scene stayed empty"
+        return {"answer": f"Across {c['frames']} frames I tracked {body}.", "citations": cites,
+                "tools": ["count_objects", "search_entities"]}
+
+    m = re.search(rf"(?:{COLOR}\s+)?(?:\w+\s+)?{OBJ_WORDS}", q)
+    if re.search(r"\b(when|how many times|visits?|come back|came back|return)", q) and m:
+        words = " ".join(w for w in (m.group(1), m.group(2)) if w)
+        ents = call_tool(conn, run_id, "search_entities", {"text": words})["entities"]
+        if not ents:
+            ents = call_tool(conn, run_id, "search_entities", {"text": m.group(2)})["entities"]
+        if ents:
+            lines = []
+            for e in ents[:4]:
+                v = "; ".join(f"{x['start']}{' to ' + x['end'] if x['end'] else ''} ({', then '.join(z.replace('_', ' ') for z in x['zones'])})"
+                              for x in e["visits"])
+                lines.append(f"{e['label']}: {len(e['visits'])} visit{'s' if len(e['visits']) > 1 else ''}. {v}"
+                             + (" (registered)" if e["known"] else ""))
+                cites += [x["frame_ids"][0] for x in e["visits"] if x["frame_ids"]]
+            return {"answer": "\n".join(lines), "citations": cites, "tools": ["search_entities"]}
+
+    f, t = _times(q)
+    obj = None
+    if m:
+        obj = " ".join(w for w in (m.group(1), m.group(2)) if w)
+    elif re.search(r"\b(who|anyone|somebody|someone)\b", q):
+        obj = "person"
+    zone = next((z for z, pat in (("main_gate", "gate"), ("garage", "garage"), ("driveway", "driveway"),
+                                  ("backyard", "backyard"), ("shed", "shed"), ("perimeter_fence", "fence"),
+                                  ("front_door", "door"), ("parking", "parking")) if pat in q), None)
+    if obj or f or t or zone:
+        res = call_tool(conn, run_id, "search_frames", {"object": obj, "from_ts": f, "to_ts": t, "zone": zone})
+        if not res["frames"]:
+            return {"answer": "No indexed frames matched that.", "citations": [], "tools": ["search_frames"]}
+        lines = [f"{x['time']}  {(x['zone'] or 'unknown').replace('_', ' ')}: {x['description']}" for x in res["frames"][:10]]
+        more = f"\n…and {res['total'] - 10} more." if res["total"] > 10 else ""
+        return {"answer": f"{res['total']} matching frame{'s' if res['total'] != 1 else ''}:\n" + "\n".join(lines) + more,
+                "citations": [x["frame_id"] for x in res["frames"][:10]], "tools": ["search_frames"]}
+
+    words = [w for w in re.findall(r"[a-z]{4,}", q) if w not in {"what", "when", "where", "show", "were", "there", "that", "with", "about", "which", "does"}]
+    if words:
+        res = call_tool(conn, run_id, "search_frames", {"text": " ".join(words[:3])})
+        if res["frames"]:
+            lines = [f"{x['time']}  {x['description']}" for x in res["frames"][:8]]
+            return {"answer": "Frames mentioning that:\n" + "\n".join(lines),
+                    "citations": [x["frame_id"] for x in res["frames"][:8]], "tools": ["search_frames"]}
+    return {"answer": "I can answer questions about objects, vehicles, people, times, zones and alerts in this run. "
+                      "try “What objects were in the video?” or “Show all truck events”.", "citations": [], "tools": []}

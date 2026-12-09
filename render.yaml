@@ -1,0 +1,32 @@
+# Render Blueprint (free). Option A (default): one Docker web service serves dashboard + API.
+# Option B: also deploy the dashboard as a static site that never sleeps (uncomment below).
+services:
+  - type: web
+    name: vigil
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        sync: false
+      - key: ALLOWED_ORIGINS
+        value: "*"
+#  - type: web
+#    name: vigil-dashboard
+#    runtime: static
+#    rootDir: web
+#    buildCommand: npm ci && npm run build
+#    staticPublishPath: dist
+#    envVars:
+#      - key: VITE_API_URL
+#        value: https://vigil.onrender.com
+#    routes:
+#      - type: rewrite
+#        source: /*
+#        destination: /index.html

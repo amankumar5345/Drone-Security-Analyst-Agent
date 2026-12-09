@@ -1,0 +1,18 @@
+id: 08_heldout_late_courier
+split: heldout
+title: "A courier at 10:50 pm"
+blurb: "Held-out test: a late delivery. Is the waiting courier a loiterer?"
+start: "2026-12-09T22:50:00+05:30"
+interval_s: 60
+frames:
+  - {telemetry: {zone: main_gate, alt_m: 35, battery_pct: 66, drone_state: PATROL, heading_deg: 180, speed_mps: 2}, description: "White van pulls up at the main gate"}
+  - {description: "Courier in uniform standing at main gate holding a parcel"}
+  - {description: "Courier in uniform standing at main gate, ringing the bell"}
+  - {description: "Courier in uniform waiting at the main gate"}
+  - {description: "Courier in uniform waiting at main gate"}
+  - {description: "Courier hands parcel through the gate; courier walking back to the van"}
+  - {description: "White van leaving through main gate"}
+ground_truth:
+  alerts:
+    - {rule: SEC_AFTERHOURS_VEHICLE, zone: main_gate, at: "22:50"}
+  entities: []

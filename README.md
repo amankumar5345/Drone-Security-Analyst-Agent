@@ -1,0 +1,92 @@
+# Vigil: drone security analyst agent
+
+A prototype for the FlytBase Agentic AI assignment. A docked drone watches one property;
+Vigil turns its frames and telemetry into **memory** (who came, how often, for how long)
+and **judgement** (alerts with evidence, a reason and one recommended action).
+Everything runs on free tiers.
+
+## What is in the box
+
+| Requirement in the brief | Where |
+|---|---|
+| Process simulated telemetry and video frames | `scenarios/*.yaml`, `agent/pipeline.py` |
+| Identify objects and events, log with context | `agent/perception/`, `agent/tracker.py` → *"Blue Ford F150 spotted at garage, 12:00."* |
+| Security and safety alerts from your own rules | `config/rules.yaml`, `agent/rules.py`, `agent/alerts.py` → *"Person loitering at main gate since 23:58, 00:01."* |
+| Frame-by-frame index, query by time or object | `db/schema.sql` (SQLite + FTS5), `agent/index.py`, `GET /api/runs/{id}/frames?object=truck` |
+| Tests | `tests/` (39 tests: "truck logged correctly", "alert raised at midnight", …) |
+| AI-generated component | the rules engine; see `PROMPTS.md` |
+| Dashboard (brownie point) | `web/`: landing page with a live 3D scene, console with plan, replay, alerts, visitors, index, Q&A, evaluation |
+| One-sentence video summary | every run, `agent/memory.py` (LLM rewrite optional) |
+| Follow-up questions | `POST /api/ask`, tool-calling agent with frame citations and a deterministic fallback |
+
+## Run it locally (5 minutes)
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements-api.txt
+cp .env.example .env            # optional: add free Gemini / Groq keys
+python scripts/build.py         # runs all scenarios, writes db/seed.sqlite + web/public/data + metrics
+python -m pytest -q             # 39 tests
+cd web && npm ci && npm run build && cd ..
+uvicorn api.main:app --port 8000   # open http://localhost:8000
+```
+For frontend development, run `npm run dev` in `web/` (it proxies `/api` to port 8000).
+
+With keys in `.env`: `python scripts/check_providers.py`, then `python scripts/build.py --llm`
+adds LLM perception, LLM-written explanations and the hybrid evaluation mode. Outputs are
+cached in `cache/*.jsonl`, so re-running costs no API calls.
+
+## Real video (offline, on your laptop)
+```bash
+pip install -r requirements-offline.txt          # OpenCV, Ultralytics YOLO, transformers, Ollama client
+ollama pull moondream                             # or set --vlm gemini
+python scripts/video_ingest.py --video data/video/clip.mp4 --zone driveway --vlm ollama --clip \
+       --source-credit "Clip: <author>, <licence>"
+python scripts/build.py
+```
+YOLO decides what is there; the caption adds colour, make and action; both become the same
+`Detection` schema as text frames. CLIP labels are recorded for the perception comparison.
+
+## Deploy free on Render
+1. Push this folder to a GitHub repository (commit `db/seed.sqlite`, `cache/` and `web/public/data`).
+2. Render → New → Blueprint → pick the repo. `render.yaml` creates one free Docker web service that
+   serves both the dashboard and the API.
+3. Optionally add `GEMINI_API_KEY`, `GEMINI_MODEL`, `GROQ_API_KEY`, `GROQ_MODEL` in the Render dashboard.
+4. Free services sleep after 15 idle minutes; the dashboard shows "Agent waking up" and keeps working
+   from the saved runs. A cron-job.org ping to `/health` every 10 minutes keeps it awake during review.
+
+## Results (deterministic build, no API keys)
+
+| Mode | Set | Precision | Recall | F1 | False alerts / hour |
+|---|---|---|---|---|---|
+| Vigil (memory + rules) | development (7) | 1.00 | 1.00 | 1.00 | 0.00 |
+| Vigil | **held-out (2)** | 0.75 | 1.00 | **0.86** | 0.15 |
+| Same rules, no memory | development | 0.42 | 0.79 | 0.55 | 0.88 |
+| Vigil without typo repair | development | 1.00 | 0.93 | 0.96 | 0.00 |
+
+The development scenarios were written alongside the rules, so read 1.00 as a regression check.
+The held-out scenarios were written afterwards and exposed a real weakness: a courier waiting at
+the gate at 22:51 is flagged as loitering, because the rules cannot see that a delivery van is
+parked there.
+
+## Design decisions
+- **Rules decide, the analyst explains.** Alerts are deterministic and testable; the LLM (or a
+  fact template) adds the reason and one action, may raise severity one level, never lower it.
+- **Entity vs visit.** "Blue F150 entered twice" = one entity, two visits. Vehicles leave by exiting
+  or re-entering, not by being out of view. People are matched only within one session and only by
+  clothing; no faces, no number plates.
+- **Precompute heavy, serve light.** Model calls run offline and are cached; the server replays,
+  injects and answers. Every LLM step has a deterministic fallback, labelled in the UI.
+- **Scaling.** One queue per drone, stateless workers keyed by property, tracker state in Redis,
+  Postgres + pgvector instead of SQLite, analyst called only on new alerts.
+
+## Layout
+```
+agent/        schemas, perception (regex + LLM), telemetry, tracker, rules, alerts, analyst,
+              memory (summaries), index (SQLite), evaluate, qa (tools, agent, fallback), pipeline
+api/          FastAPI: read API, sandbox (live injection), Q&A, serves the built dashboard
+config/       property.yaml, rules.yaml, prompts/
+scenarios/    9 scenarios with ground truth (2 held-out)
+scripts/      build.py, video_ingest.py, check_providers.py
+web/          React + Vite + Framer Motion + three.js dashboard
+```

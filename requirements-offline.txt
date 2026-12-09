@@ -1,0 +1,7 @@
+-r requirements-api.txt
+opencv-python
+ultralytics
+transformers
+torch
+pillow
+ollama

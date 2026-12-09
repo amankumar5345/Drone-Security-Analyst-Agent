@@ -1,0 +1,15 @@
+id: 06_fire
+title: "Smoke by the garage"
+blurb: "Smoke appears near the garage in the afternoon and turns into flames."
+start: "2026-12-09T15:40:00+05:30"
+frames:
+  - {t: "15:40", telemetry: {zone: backyard, alt_m: 40, battery_pct: 82, drone_state: PATROL, heading_deg: 30, speed_mps: 3}, description: "Gardener walking across the lawn"}
+  - {t: "15:42", description: "Thin smoke rising near the garage", telemetry: {zone: garage, drone_state: HOVER, speed_mps: 0}}
+  - {t: "15:43", description: "Thick smoke and flames near the garage"}
+  - {t: "15:45", description: "Gardener running towards the garage; flames near garage"}
+  - {t: "15:48", description: "Smoke near garage reducing"}
+  - {t: "15:52", description: "No activity near garage", telemetry: {zone: garage, drone_state: PATROL}}
+ground_truth:
+  alerts:
+    - {rule: SAF_FIRE, zone: garage, at: "15:42"}
+  entities: []

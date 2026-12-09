@@ -1,0 +1,22 @@
+id: 07_noisy_inputs
+title: "Bad signal, bad descriptions"
+blurb: "Typos and vague frame descriptions. Can the agent still reason?"
+start: "2026-12-09T22:30:00+05:30"
+interval_s: 60
+frames:
+  - {telemetry: {zone: main_gate, alt_m: 38, battery_pct: 74, drone_state: PATROL, heading_deg: 0, speed_mps: 2}, description: "smthing moving by the gate??"}
+  - {description: "prson near gat"}
+  - {description: "persn standng near main gate"}
+  - {description: "person still standing at gate"}
+  - {description: "person loitering near the gate, looking at camera"}
+  - {description: "person near main gate"}
+  - {description: "Gray hatchbak pulls into visitr parkng", telemetry: {zone: parking}}
+  - {description: "grey car parked in parking, engine on"}
+  - {description: "Grey car leaving the parking", telemetry: {zone: parking}}
+  - {description: "cat on the wall", telemetry: {zone: perimeter_fence}}
+  - {description: "nothing"}
+ground_truth:
+  alerts:
+    - {rule: SEC_LOITER, zone: main_gate, at: "22:34"}
+    - {rule: SEC_AFTERHOURS_VEHICLE, zone: parking, at: "22:36"}
+  entities: []

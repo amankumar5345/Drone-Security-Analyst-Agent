@@ -1,0 +1,371 @@
+{
+ "property": {
+  "name": "Hillcrest Residence",
+  "timezone": "+05:30",
+  "after_hours": [
+   "22:00",
+   "05:00"
+  ],
+  "delivery_window": [
+   "08:00",
+   "20:00"
+  ],
+  "telemetry_interval_s": 60,
+  "altitude_band_m": [
+   20,
+   120
+  ],
+  "dock": {
+   "x": 915,
+   "y": 462,
+   "lat": 18.5201,
+   "lon": 73.8571
+  },
+  "geofence": {
+   "lat": [
+    18.5196,
+    18.5213
+   ],
+   "lon": [
+    73.8556,
+    73.8574
+   ]
+  },
+  "zones": {
+   "main_gate": {
+    "label": "Main gate",
+    "restricted": false,
+    "public_edge": true,
+    "x": 500,
+    "y": 588,
+    "lat": 18.51975,
+    "lon": 73.8565
+   },
+   "parking": {
+    "label": "Visitor parking",
+    "restricted": false,
+    "public_edge": true,
+    "x": 800,
+    "y": 540,
+    "lat": 18.51985,
+    "lon": 73.8569
+   },
+   "driveway": {
+    "label": "Driveway",
+    "restricted": false,
+    "public_edge": false,
+    "x": 500,
+    "y": 470,
+    "lat": 18.5201,
+    "lon": 73.8565
+   },
+   "garage": {
+    "label": "Garage",
+    "restricted": false,
+    "public_edge": false,
+    "x": 265,
+    "y": 400,
+    "lat": 18.5203,
+    "lon": 73.856
+   },
+   "front_door": {
+    "label": "Front door",
+    "restricted": false,
+    "public_edge": false,
+    "x": 585,
+    "y": 398,
+    "lat": 18.52045,
+    "lon": 73.8566
+   },
+   "backyard": {
+    "label": "Backyard",
+    "restricted": true,
+    "public_edge": false,
+    "x": 470,
+    "y": 140,
+    "lat": 18.521,
+    "lon": 73.8564
+   },
+   "shed": {
+    "label": "Tool shed",
+    "restricted": true,
+    "public_edge": false,
+    "x": 850,
+    "y": 120,
+    "lat": 18.5211,
+    "lon": 73.8571
+   },
+   "perimeter_fence": {
+    "label": "Perimeter fence",
+    "restricted": true,
+    "public_edge": true,
+    "x": 78,
+    "y": 300,
+    "lat": 18.5207,
+    "lon": 73.8557
+   }
+  },
+  "allowlist": [
+   {
+    "obj_class": "vehicle",
+    "subtype": "car",
+    "color": "white",
+    "make": "Toyota",
+    "model": "Innova",
+    "label": "Owner's white Toyota Innova"
+   },
+   {
+    "obj_class": "vehicle",
+    "subtype": "motorbike",
+    "color": "black",
+    "make": "Honda",
+    "label": "Gardener's black Honda scooter"
+   }
+  ]
+ },
+ "scenarios": [
+  {
+   "id": "01_normal_day",
+   "title": "An ordinary Tuesday",
+   "blurb": "Owner leaves and returns, the gardener works, a parcel arrives. The test: stay quiet.",
+   "start": "2026-12-08T08:00:00+05:30",
+   "end": "2026-12-08T19:00:00+05:30",
+   "frames": 14,
+   "alerts": 0,
+   "entities": 6,
+   "top_severity": null,
+   "split": "dev",
+   "one_sentence": "Between 08:00 and 19:00 Vigil watched Hillcrest Residence and tracked 3 vehicles (White Toyota Innova \u00d72 visits, Black Honda motorbike, Van) and 2 people; nothing needed an alert."
+  },
+  {
+   "id": "02_repeat_visitor",
+   "title": "The blue pickup comes back",
+   "blurb": "An unregistered blue Ford F150 visits in the morning and returns after lunch.",
+   "start": "2026-12-08T09:10:00+05:30",
+   "end": "2026-12-08T14:05:00+05:30",
+   "frames": 13,
+   "alerts": 1,
+   "entities": 4,
+   "top_severity": "MEDIUM",
+   "split": "dev",
+   "one_sentence": "Between 09:10 and 14:05 Vigil watched Hillcrest Residence and tracked 2 vehicles (Blue Ford F150 \u00d72 visits, DHL van) and 2 people; it raised 1 alert: \u201cUnregistered Blue Ford F150 returned (2 visits today), 13:52\u201d (medium)."
+  },
+  {
+   "id": "03_night_loiter",
+   "title": "Midnight at the main gate",
+   "blurb": "A person in a dark hoodie lingers at the gate just after midnight.",
+   "start": "2026-12-08T23:55:00+05:30",
+   "end": "2026-12-09T00:09:00+05:30",
+   "frames": 15,
+   "alerts": 1,
+   "entities": 2,
+   "top_severity": "CRITICAL",
+   "split": "dev",
+   "one_sentence": "Between 23:55 and 00:09 Vigil watched Hillcrest Residence and tracked 1 person; it raised 1 alert: \u201cPerson loitering at main gate since 23:58, 00:01\u201d (critical)."
+  },
+  {
+   "id": "04_intrusion",
+   "title": "Over the back fence",
+   "blurb": "Two people climb the perimeter fence at 01:25 and head for the tool shed.",
+   "start": "2026-12-09T01:20:00+05:30",
+   "end": "2026-12-09T01:33:00+05:30",
+   "frames": 10,
+   "alerts": 4,
+   "entities": 2,
+   "top_severity": "CRITICAL",
+   "split": "dev",
+   "one_sentence": "Between 01:20 and 01:33 Vigil watched Hillcrest Residence and tracked 2 people; it raised 4 alerts, the most serious critical: \u201cPerson in restricted area (perimeter fence), 01:24\u201d."
+  },
+  {
+   "id": "05_drone_safety",
+   "title": "A rough night for the drone",
+   "blurb": "Battery drains, the link drops, wind pushes the drone off the property.",
+   "start": "2026-12-09T02:00:00+05:30",
+   "end": "2026-12-09T02:16:00+05:30",
+   "frames": 17,
+   "alerts": 5,
+   "entities": 0,
+   "top_severity": "CRITICAL",
+   "split": "dev",
+   "one_sentence": "Between 02:00 and 02:16 Vigil watched Hillcrest Residence and saw no people or vehicles; it raised 5 alerts, the most serious critical: \u201cDrone battery critical (14%), 02:12\u201d."
+  },
+  {
+   "id": "06_fire",
+   "title": "Smoke by the garage",
+   "blurb": "Smoke appears near the garage in the afternoon and turns into flames.",
+   "start": "2026-12-09T15:40:00+05:30",
+   "end": "2026-12-09T15:52:00+05:30",
+   "frames": 6,
+   "alerts": 1,
+   "entities": 3,
+   "top_severity": "CRITICAL",
+   "split": "dev",
+   "one_sentence": "Between 15:40 and 15:52 Vigil watched Hillcrest Residence and tracked 1 person, plus fire and smoke; it raised 1 alert: \u201cSmoke detected near garage, 15:42\u201d (critical)."
+  },
+  {
+   "id": "07_noisy_inputs",
+   "title": "Bad signal, bad descriptions",
+   "blurb": "Typos and vague frame descriptions. Can the agent still reason?",
+   "start": "2026-12-09T22:30:00+05:30",
+   "end": "2026-12-09T22:40:00+05:30",
+   "frames": 11,
+   "alerts": 2,
+   "entities": 4,
+   "top_severity": "HIGH",
+   "split": "dev",
+   "one_sentence": "Between 22:30 and 22:40 Vigil watched Hillcrest Residence and tracked 1 vehicle (Grey car) and 1 person; it raised 2 alerts, the most serious high: \u201cPerson loitering at main gate since 22:31, 22:34\u201d."
+  },
+  {
+   "id": "08_heldout_late_courier",
+   "title": "A courier at 10:50 pm",
+   "blurb": "Held-out test: a late delivery. Is the waiting courier a loiterer?",
+   "start": "2026-12-09T22:50:00+05:30",
+   "end": "2026-12-09T22:56:00+05:30",
+   "frames": 7,
+   "alerts": 2,
+   "entities": 3,
+   "top_severity": "HIGH",
+   "split": "heldout",
+   "one_sentence": "Between 22:50 and 22:56 Vigil watched Hillcrest Residence and tracked 1 vehicle (White van) and 2 people; it raised 2 alerts, the most serious high: \u201cPerson loitering at main gate since 22:51, 22:54\u201d."
+  },
+  {
+   "id": "09_heldout_three_visits",
+   "title": "Red hatchback, three times",
+   "blurb": "Held-out test: an unregistered car visits three times; one sighting has no make.",
+   "start": "2026-12-09T10:00:00+05:30",
+   "end": "2026-12-09T16:41:00+05:30",
+   "frames": 7,
+   "alerts": 2,
+   "entities": 3,
+   "top_severity": "MEDIUM",
+   "split": "heldout",
+   "one_sentence": "Between 10:00 and 16:41 Vigil watched Hillcrest Residence and tracked 1 vehicle (Red Maruti Swift \u00d73 visits) and 1 person; it raised 2 alerts, the most serious medium: \u201cUnregistered Red Maruti Swift returned (2 visits today), 12:00\u201d."
+  }
+ ],
+ "rules": [
+  {
+   "id": "SEC_LOITER",
+   "category": "security",
+   "severity": "HIGH",
+   "text": "Person loitering at {zone}, {hhmm}.",
+   "window": "after_hours",
+   "zones": [
+    "main_gate",
+    "parking",
+    "driveway",
+    "perimeter_fence",
+    "front_door"
+   ],
+   "dwell_min": 3
+  },
+  {
+   "id": "SEC_RESTRICTED",
+   "category": "security",
+   "severity": "CRITICAL",
+   "text": "Person in restricted area ({zone}), {hhmm}.",
+   "window": "after_hours",
+   "zones": [
+    "backyard",
+    "shed",
+    "perimeter_fence"
+   ],
+   "dwell_min": null
+  },
+  {
+   "id": "SEC_CLIMB",
+   "category": "security",
+   "severity": "CRITICAL",
+   "text": "Person climbing at {zone}, {hhmm}.",
+   "window": "any",
+   "zones": null,
+   "dwell_min": null
+  },
+  {
+   "id": "SEC_REPEAT_VEHICLE",
+   "category": "security",
+   "severity": "MEDIUM",
+   "text": "Unregistered {subject} returned ({visits} visits today), {hhmm}.",
+   "window": "any",
+   "zones": null,
+   "dwell_min": null
+  },
+  {
+   "id": "SEC_AFTERHOURS_VEHICLE",
+   "category": "security",
+   "severity": "MEDIUM",
+   "text": "Unregistered {subject} at {zone} after hours, {hhmm}.",
+   "window": "after_hours",
+   "zones": [
+    "main_gate",
+    "parking",
+    "driveway"
+   ],
+   "dwell_min": null
+  },
+  {
+   "id": "SEC_UNATTENDED",
+   "category": "security",
+   "severity": "LOW",
+   "text": "Unattended package at {zone} for 30+ min, {hhmm}.",
+   "window": "any",
+   "zones": null,
+   "dwell_min": 30
+  },
+  {
+   "id": "SAF_FIRE",
+   "category": "safety",
+   "severity": "CRITICAL",
+   "text": "{Subject} detected near {zone}, {hhmm}.",
+   "window": "any",
+   "zones": null,
+   "dwell_min": null
+  },
+  {
+   "id": "SAF_BATTERY_LOW",
+   "category": "safety",
+   "severity": "MEDIUM",
+   "text": "Drone battery low ({battery}%), {hhmm}.",
+   "window": null,
+   "zones": null,
+   "dwell_min": null
+  },
+  {
+   "id": "SAF_BATTERY_CRITICAL",
+   "category": "safety",
+   "severity": "CRITICAL",
+   "text": "Drone battery critical ({battery}%), {hhmm}.",
+   "window": null,
+   "zones": null,
+   "dwell_min": null
+  },
+  {
+   "id": "SAF_TELEMETRY_GAP",
+   "category": "safety",
+   "severity": "HIGH",
+   "text": "Telemetry lost for {gap_s}s, {hhmm}.",
+   "window": null,
+   "zones": null,
+   "dwell_min": null
+  },
+  {
+   "id": "SAF_GEOFENCE",
+   "category": "safety",
+   "severity": "HIGH",
+   "text": "Drone outside the property geofence, {hhmm}.",
+   "window": null,
+   "zones": null,
+   "dwell_min": null
+  },
+  {
+   "id": "SAF_ALTITUDE",
+   "category": "safety",
+   "severity": "MEDIUM",
+   "text": "Drone altitude out of band ({alt_m} m), {hhmm}.",
+   "window": null,
+   "zones": null,
+   "dwell_min": null
+  }
+ ],
+ "generated_at": "2026-12-10 01:22",
+ "llm_enabled": false
+}

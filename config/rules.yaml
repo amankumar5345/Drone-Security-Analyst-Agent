@@ -1,0 +1,127 @@
+# Alert rules. Rules decide; the analyst only explains and recommends.
+# trigger: observation -> evaluated for every tracked object in every frame
+# trigger: telemetry -> evaluated for every drone telemetry event
+# window: after_hours | any
+cooldown_min: 10          # same rule + same subject within this window updates the alert instead of creating a new one
+escalate_after: 4         # repeated hits before an alert is escalated one level
+
+rules:
+  - id: SEC_LOITER
+    dedupe_by: zone
+    category: security
+    severity: HIGH
+    trigger: observation
+    obj_class: person
+    zones: [main_gate, parking, driveway, perimeter_fence, front_door]
+    dwell_min: 3
+    exclude_actions: [running, exiting, climbing, entering]
+    window: after_hours
+    escalate: true
+    text: "Person loitering at {zone}, {hhmm}."
+    recommendation: "Hold the drone over {zone} at 30 m with spotlight on and notify the on-site guard."
+
+  - id: SEC_RESTRICTED
+    dedupe_by: zone
+    category: security
+    severity: CRITICAL
+    trigger: observation
+    obj_class: person
+    zones: [backyard, shed, perimeter_fence]
+    window: after_hours
+    text: "Person in restricted area ({zone}), {hhmm}."
+    recommendation: "Track the person with the drone, trigger the siren and call the guard and the owner now."
+
+  - id: SEC_CLIMB
+    dedupe_by: zone
+    category: security
+    severity: CRITICAL
+    trigger: observation
+    obj_class: person
+    actions: [climbing]
+    window: any
+    text: "Person climbing at {zone}, {hhmm}."
+    recommendation: "Possible break-in: keep the person in frame, record continuously and alert the guard and police."
+
+  - id: SEC_REPEAT_VEHICLE
+    category: security
+    severity: MEDIUM
+    trigger: observation
+    obj_class: vehicle
+    visit_count_gte: 2
+    new_visit_only: true
+    exclude_known: true
+    window: any
+    text: "Unregistered {subject} returned ({visits} visits today), {hhmm}."
+    recommendation: "Review both visits and ask the owner whether to register this vehicle or flag it."
+
+  - id: SEC_AFTERHOURS_VEHICLE
+    category: security
+    severity: MEDIUM
+    trigger: observation
+    obj_class: vehicle
+    zones: [main_gate, parking, driveway]
+    new_visit_only: true
+    exclude_known: true
+    window: after_hours
+    text: "Unregistered {subject} at {zone} after hours, {hhmm}."
+    recommendation: "Keep the vehicle in view and capture a clear frame of it for the owner."
+
+  - id: SEC_UNATTENDED
+    category: security
+    severity: LOW
+    trigger: observation
+    obj_class: package
+    dwell_min: 30
+    window: any
+    text: "Unattended package at {zone} for 30+ min, {hhmm}."
+    recommendation: "Notify the owner to collect the package; check it on the next patrol pass."
+
+  - id: SAF_FIRE
+    dedupe_by: zone
+    category: safety
+    severity: CRITICAL
+    trigger: observation
+    obj_class: [fire, smoke]
+    window: any
+    text: "{Subject} detected near {zone}, {hhmm}."
+    recommendation: "Call the fire service, alert everyone on site and hold the drone upwind at a safe altitude."
+
+  - id: SAF_BATTERY_LOW
+    category: safety
+    severity: MEDIUM
+    trigger: telemetry
+    event: BATTERY_LOW
+    text: "Drone battery low ({battery}%), {hhmm}."
+    recommendation: "Finish the current pass and return to dock within 5 minutes."
+
+  - id: SAF_BATTERY_CRITICAL
+    category: safety
+    severity: CRITICAL
+    trigger: telemetry
+    event: BATTERY_CRITICAL
+    text: "Drone battery critical ({battery}%), {hhmm}."
+    recommendation: "Return to dock immediately; coverage pauses until the drone recharges."
+
+  - id: SAF_TELEMETRY_GAP
+    category: safety
+    severity: HIGH
+    trigger: telemetry
+    event: TELEMETRY_GAP
+    text: "Telemetry lost for {gap_s}s, {hhmm}."
+    recommendation: "Check the link; if it does not recover in 60 s, trigger the drone's automatic return to dock."
+
+  - id: SAF_GEOFENCE
+    category: safety
+    severity: HIGH
+    trigger: telemetry
+    event: GEOFENCE_BREACH
+    text: "Drone outside the property geofence, {hhmm}."
+    recommendation: "Command the drone back inside the boundary; check wind and GPS quality."
+
+  - id: SAF_ALTITUDE
+    category: safety
+    severity: MEDIUM
+    trigger: telemetry
+    event: ALTITUDE_OUT_OF_BAND
+    text: "Drone altitude out of band ({alt_m} m), {hhmm}."
+    recommendation: "Bring the drone back to the 20–120 m patrol band."

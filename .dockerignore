@@ -1,0 +1,7 @@
+web/node_modules
+web/dist
+.venv
+.env
+**/__pycache__
+.pytest_cache
+data/video

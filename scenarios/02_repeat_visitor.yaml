@@ -1,0 +1,23 @@
+id: 02_repeat_visitor
+title: "The blue pickup comes back"
+blurb: "An unregistered blue Ford F150 visits in the morning and returns after lunch."
+start: "2026-12-08T09:10:00+05:30"
+frames:
+  - {t: "09:10", telemetry: {zone: driveway, alt_m: 40, battery_pct: 94, drone_state: PATROL, heading_deg: 180, speed_mps: 3}, description: "Empty driveway, gate closed"}
+  - {t: "09:14", description: "Blue Ford F150 pickup entering through main gate", telemetry: {zone: main_gate}}
+  - {t: "09:15", description: "Blue Ford F150 parked at driveway; man in grey jacket walking to front door", telemetry: {zone: driveway}}
+  - {t: "09:17", description: "Man in grey jacket standing at front door", telemetry: {zone: front_door}}
+  - {t: "09:20", description: "Man in grey jacket walking back to the driveway", telemetry: {zone: driveway}}
+  - {t: "09:21", description: "Blue Ford F150 leaving through main gate", telemetry: {zone: main_gate}}
+  - {t: "11:00", description: "DHL delivery van at main gate", telemetry: {zone: main_gate, battery_pct: 90}}
+  - {t: "11:02", description: "DHL van leaving through main gate"}
+  - {t: "13:52", description: "Blue Ford F150 entering through main gate", telemetry: {zone: main_gate, battery_pct: 86}}
+  - {t: "13:53", description: "Blue truck parked near the garage", telemetry: {zone: garage}}
+  - {t: "13:58", description: "Man in grey jacket carrying a box out of the garage", telemetry: {zone: garage}}
+  - {t: "14:00", description: "Blue Ford F150 spotted at garage"}
+  - {t: "14:05", description: "Blue Ford F150 leaving through main gate", telemetry: {zone: main_gate}}
+ground_truth:
+  alerts:
+    - {rule: SEC_REPEAT_VEHICLE, zone: main_gate, at: "13:52"}
+  entities:
+    - {match: "F150", visits: 2}

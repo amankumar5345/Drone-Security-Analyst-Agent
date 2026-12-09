@@ -1,0 +1,19 @@
+id: 09_heldout_three_visits
+split: heldout
+title: "Red hatchback, three times"
+blurb: "Held-out test: an unregistered car visits three times; one sighting has no make."
+start: "2026-12-09T10:00:00+05:30"
+frames:
+  - {t: "10:00", telemetry: {zone: main_gate, alt_m: 40, battery_pct: 95, drone_state: PATROL, heading_deg: 0, speed_mps: 3}, description: "Red Maruti Swift entering through the main gate"}
+  - {t: "10:02", description: "Red Maruti Swift parked on the driveway; man in red cap walking a dog", telemetry: {zone: driveway}}
+  - {t: "10:20", description: "Red Maruti Swift leaving through the main gate", telemetry: {zone: main_gate}}
+  - {t: "12:00", description: "Red Maruti Swift entering through the main gate"}
+  - {t: "12:10", description: "Red Swift leaving through the gate"}
+  - {t: "16:30", description: "Red hatchback entering through the main gate", telemetry: {zone: main_gate, battery_pct: 88}}
+  - {t: "16:41", description: "Red hatchback parked at visitor parking", telemetry: {zone: parking}}
+ground_truth:
+  alerts:
+    - {rule: SEC_REPEAT_VEHICLE, zone: main_gate, at: "12:00"}
+    - {rule: SEC_REPEAT_VEHICLE, zone: main_gate, at: "16:30"}
+  entities:
+    - {match: "Swift", visits: 3}

@@ -1,0 +1,648 @@
+{
+ "generated_at": "2026-12-10 01:22",
+ "modes": {
+  "agent": {
+   "precision": 0.944,
+   "recall": 1.0,
+   "f1": 0.971,
+   "tp": 17,
+   "fp": 1,
+   "fn": 0,
+   "false_alerts_per_hour": 0.04,
+   "mean_latency_min": 0.0,
+   "visit_accuracy": 1.0,
+   "alerts_total": 18,
+   "footage_hours": 23.78,
+   "dev": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 14,
+    "fp": 0,
+    "fn": 0,
+    "false_alerts_per_hour": 0.0,
+    "mean_latency_min": 0.0,
+    "visit_accuracy": 1.0,
+    "alerts_total": 14,
+    "footage_hours": 17.0
+   },
+   "heldout": {
+    "precision": 0.75,
+    "recall": 1.0,
+    "f1": 0.857,
+    "tp": 3,
+    "fp": 1,
+    "fn": 0,
+    "false_alerts_per_hour": 0.15,
+    "mean_latency_min": 0.0,
+    "visit_accuracy": 1.0,
+    "alerts_total": 4,
+    "footage_hours": 6.78
+   },
+   "p50_ms_per_frame": 0.32
+  },
+  "baseline": {
+   "precision": 0.414,
+   "recall": 0.706,
+   "f1": 0.522,
+   "tp": 12,
+   "fp": 17,
+   "fn": 5,
+   "false_alerts_per_hour": 0.71,
+   "mean_latency_min": 0.0,
+   "visit_accuracy": 0.4,
+   "alerts_total": 29,
+   "footage_hours": 23.78,
+   "dev": {
+    "precision": 0.423,
+    "recall": 0.786,
+    "f1": 0.55,
+    "tp": 11,
+    "fp": 15,
+    "fn": 3,
+    "false_alerts_per_hour": 0.88,
+    "mean_latency_min": 0.0,
+    "visit_accuracy": 0.5,
+    "alerts_total": 26,
+    "footage_hours": 17.0
+   },
+   "heldout": {
+    "precision": 0.333,
+    "recall": 0.333,
+    "f1": 0.333,
+    "tp": 1,
+    "fp": 2,
+    "fn": 2,
+    "false_alerts_per_hour": 0.29,
+    "mean_latency_min": 0.0,
+    "visit_accuracy": 0.0,
+    "alerts_total": 3,
+    "footage_hours": 6.78
+   },
+   "p50_ms_per_frame": 0.21
+  },
+  "agent_no_fuzzy": {
+   "precision": 0.941,
+   "recall": 0.941,
+   "f1": 0.941,
+   "tp": 16,
+   "fp": 1,
+   "fn": 1,
+   "false_alerts_per_hour": 0.04,
+   "mean_latency_min": 0.06,
+   "visit_accuracy": 1.0,
+   "alerts_total": 17,
+   "footage_hours": 23.78,
+   "dev": {
+    "precision": 1.0,
+    "recall": 0.929,
+    "f1": 0.963,
+    "tp": 13,
+    "fp": 0,
+    "fn": 1,
+    "false_alerts_per_hour": 0.0,
+    "mean_latency_min": 0.08,
+    "visit_accuracy": 1.0,
+    "alerts_total": 13,
+    "footage_hours": 17.0
+   },
+   "heldout": {
+    "precision": 0.75,
+    "recall": 1.0,
+    "f1": 0.857,
+    "tp": 3,
+    "fp": 1,
+    "fn": 0,
+    "false_alerts_per_hour": 0.15,
+    "mean_latency_min": 0.0,
+    "visit_accuracy": 1.0,
+    "alerts_total": 4,
+    "footage_hours": 6.78
+   },
+   "p50_ms_per_frame": 0.11
+  },
+  "hybrid": {
+   "pending": true,
+   "note": "Run `python scripts/build.py --llm` with free Gemini/Groq keys."
+  }
+ },
+ "per_scenario": {
+  "01_normal_day": {
+   "agent": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 0,
+    "hours": 11.0,
+    "entity_checks": [
+     {
+      "match": "Innova",
+      "expected": 2,
+      "got": 2,
+      "ok": true
+     },
+     {
+      "match": "Honda",
+      "expected": 1,
+      "got": 1,
+      "ok": true
+     }
+    ],
+    "false_alerts": [],
+    "missed": []
+   },
+   "baseline": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 0,
+    "hours": 11.0,
+    "entity_checks": [
+     {
+      "match": "Innova",
+      "expected": 2,
+      "got": 1,
+      "ok": false
+     },
+     {
+      "match": "Honda",
+      "expected": 1,
+      "got": 1,
+      "ok": true
+     }
+    ],
+    "false_alerts": [],
+    "missed": []
+   },
+   "agent_no_fuzzy": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 0,
+    "hours": 11.0,
+    "entity_checks": [
+     {
+      "match": "Innova",
+      "expected": 2,
+      "got": 2,
+      "ok": true
+     },
+     {
+      "match": "Honda",
+      "expected": 1,
+      "got": 1,
+      "ok": true
+     }
+    ],
+    "false_alerts": [],
+    "missed": []
+   }
+  },
+  "02_repeat_visitor": {
+   "agent": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 1,
+    "hours": 4.917,
+    "entity_checks": [
+     {
+      "match": "F150",
+      "expected": 2,
+      "got": 2,
+      "ok": true
+     }
+    ],
+    "false_alerts": [],
+    "missed": []
+   },
+   "baseline": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 1,
+    "alerts": 0,
+    "hours": 4.917,
+    "entity_checks": [
+     {
+      "match": "F150",
+      "expected": 2,
+      "got": 1,
+      "ok": false
+     }
+    ],
+    "false_alerts": [],
+    "missed": [
+     {
+      "rule": "SEC_REPEAT_VEHICLE",
+      "zone": "main_gate",
+      "at": "13:52"
+     }
+    ]
+   },
+   "agent_no_fuzzy": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 1,
+    "hours": 4.917,
+    "entity_checks": [
+     {
+      "match": "F150",
+      "expected": 2,
+      "got": 2,
+      "ok": true
+     }
+    ],
+    "false_alerts": [],
+    "missed": []
+   }
+  },
+  "03_night_loiter": {
+   "agent": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 1,
+    "hours": 0.233,
+    "entity_checks": [
+     {
+      "match": "hoodie",
+      "expected": 1,
+      "got": 1,
+      "ok": true
+     }
+    ],
+    "false_alerts": [],
+    "missed": []
+   },
+   "baseline": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 1,
+    "alerts": 0,
+    "hours": 0.233,
+    "entity_checks": [
+     {
+      "match": "hoodie",
+      "expected": 1,
+      "got": 1,
+      "ok": true
+     }
+    ],
+    "false_alerts": [],
+    "missed": [
+     {
+      "rule": "SEC_LOITER",
+      "zone": "main_gate",
+      "at": "00:01"
+     }
+    ]
+   },
+   "agent_no_fuzzy": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 1,
+    "hours": 0.233,
+    "entity_checks": [
+     {
+      "match": "hoodie",
+      "expected": 1,
+      "got": 1,
+      "ok": true
+     }
+    ],
+    "false_alerts": [],
+    "missed": []
+   }
+  },
+  "04_intrusion": {
+   "agent": {
+    "tp": 4,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 4,
+    "hours": 0.217,
+    "entity_checks": [],
+    "false_alerts": [],
+    "missed": []
+   },
+   "baseline": {
+    "tp": 4,
+    "fp": 9,
+    "fn": 0,
+    "alerts": 13,
+    "hours": 0.217,
+    "entity_checks": [],
+    "false_alerts": [
+     {
+      "rule": "SEC_RESTRICTED",
+      "text": "Person in restricted area (perimeter fence), 01:24."
+     },
+     {
+      "rule": "SEC_RESTRICTED",
+      "text": "Person in restricted area (perimeter fence), 01:25."
+     },
+     {
+      "rule": "SEC_RESTRICTED",
+      "text": "Person in restricted area (perimeter fence), 01:25."
+     },
+     {
+      "rule": "SEC_CLIMB",
+      "text": "Person climbing at perimeter fence, 01:25."
+     },
+     {
+      "rule": "SEC_RESTRICTED",
+      "text": "Person in restricted area (perimeter fence), 01:26."
+     },
+     {
+      "rule": "SEC_RESTRICTED",
+      "text": "Person in restricted area (tool shed), 01:28."
+     },
+     {
+      "rule": "SEC_RESTRICTED",
+      "text": "Person in restricted area (tool shed), 01:30."
+     },
+     {
+      "rule": "SEC_RESTRICTED",
+      "text": "Person in restricted area (perimeter fence), 01:31."
+     }
+    ],
+    "missed": []
+   },
+   "agent_no_fuzzy": {
+    "tp": 4,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 4,
+    "hours": 0.217,
+    "entity_checks": [],
+    "false_alerts": [],
+    "missed": []
+   }
+  },
+  "05_drone_safety": {
+   "agent": {
+    "tp": 5,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 5,
+    "hours": 0.267,
+    "entity_checks": [],
+    "false_alerts": [],
+    "missed": []
+   },
+   "baseline": {
+    "tp": 5,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 5,
+    "hours": 0.267,
+    "entity_checks": [],
+    "false_alerts": [],
+    "missed": []
+   },
+   "agent_no_fuzzy": {
+    "tp": 5,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 5,
+    "hours": 0.267,
+    "entity_checks": [],
+    "false_alerts": [],
+    "missed": []
+   }
+  },
+  "06_fire": {
+   "agent": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 1,
+    "hours": 0.2,
+    "entity_checks": [],
+    "false_alerts": [],
+    "missed": []
+   },
+   "baseline": {
+    "tp": 1,
+    "fp": 4,
+    "fn": 0,
+    "alerts": 5,
+    "hours": 0.2,
+    "entity_checks": [],
+    "false_alerts": [
+     {
+      "rule": "SAF_FIRE",
+      "text": "Fire detected near garage, 15:43."
+     },
+     {
+      "rule": "SAF_FIRE",
+      "text": "Smoke detected near garage, 15:43."
+     },
+     {
+      "rule": "SAF_FIRE",
+      "text": "Fire detected near garage, 15:45."
+     },
+     {
+      "rule": "SAF_FIRE",
+      "text": "Smoke detected near garage, 15:48."
+     }
+    ],
+    "missed": []
+   },
+   "agent_no_fuzzy": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 1,
+    "hours": 0.2,
+    "entity_checks": [],
+    "false_alerts": [],
+    "missed": []
+   }
+  },
+  "07_noisy_inputs": {
+   "agent": {
+    "tp": 2,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 2,
+    "hours": 0.167,
+    "entity_checks": [],
+    "false_alerts": [],
+    "missed": []
+   },
+   "baseline": {
+    "tp": 1,
+    "fp": 2,
+    "fn": 1,
+    "alerts": 3,
+    "hours": 0.167,
+    "entity_checks": [],
+    "false_alerts": [
+     {
+      "rule": "SEC_AFTERHOURS_VEHICLE",
+      "text": "Unregistered Grey car at visitor parking after hours, 22:37."
+     },
+     {
+      "rule": "SEC_AFTERHOURS_VEHICLE",
+      "text": "Unregistered Grey car at visitor parking after hours, 22:38."
+     }
+    ],
+    "missed": [
+     {
+      "rule": "SEC_LOITER",
+      "zone": "main_gate",
+      "at": "22:34"
+     }
+    ]
+   },
+   "agent_no_fuzzy": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 1,
+    "alerts": 1,
+    "hours": 0.167,
+    "entity_checks": [],
+    "false_alerts": [],
+    "missed": [
+     {
+      "rule": "SEC_LOITER",
+      "zone": "main_gate",
+      "at": "22:34"
+     }
+    ]
+   }
+  },
+  "08_heldout_late_courier": {
+   "agent": {
+    "tp": 1,
+    "fp": 1,
+    "fn": 0,
+    "alerts": 2,
+    "hours": 0.1,
+    "entity_checks": [],
+    "false_alerts": [
+     {
+      "rule": "SEC_LOITER",
+      "text": "Person loitering at main gate since 22:51, 22:54."
+     }
+    ],
+    "missed": []
+   },
+   "baseline": {
+    "tp": 1,
+    "fp": 2,
+    "fn": 0,
+    "alerts": 3,
+    "hours": 0.1,
+    "entity_checks": [],
+    "false_alerts": [
+     {
+      "rule": "SEC_AFTERHOURS_VEHICLE",
+      "text": "Unregistered Van at main gate after hours, 22:55."
+     },
+     {
+      "rule": "SEC_AFTERHOURS_VEHICLE",
+      "text": "Unregistered White van at main gate after hours, 22:56."
+     }
+    ],
+    "missed": []
+   },
+   "agent_no_fuzzy": {
+    "tp": 1,
+    "fp": 1,
+    "fn": 0,
+    "alerts": 2,
+    "hours": 0.1,
+    "entity_checks": [],
+    "false_alerts": [
+     {
+      "rule": "SEC_LOITER",
+      "text": "Person loitering at main gate since 22:51, 22:54."
+     }
+    ],
+    "missed": []
+   }
+  },
+  "09_heldout_three_visits": {
+   "agent": {
+    "tp": 2,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 2,
+    "hours": 6.683,
+    "entity_checks": [
+     {
+      "match": "Swift",
+      "expected": 3,
+      "got": 3,
+      "ok": true
+     }
+    ],
+    "false_alerts": [],
+    "missed": []
+   },
+   "baseline": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 2,
+    "alerts": 0,
+    "hours": 6.683,
+    "entity_checks": [
+     {
+      "match": "Swift",
+      "expected": 3,
+      "got": 1,
+      "ok": false
+     }
+    ],
+    "false_alerts": [],
+    "missed": [
+     {
+      "rule": "SEC_REPEAT_VEHICLE",
+      "zone": "main_gate",
+      "at": "12:00"
+     },
+     {
+      "rule": "SEC_REPEAT_VEHICLE",
+      "zone": "main_gate",
+      "at": "16:30"
+     }
+    ]
+   },
+   "agent_no_fuzzy": {
+    "tp": 2,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 2,
+    "hours": 6.683,
+    "entity_checks": [
+     {
+      "match": "Swift",
+      "expected": 3,
+      "got": 3,
+      "ok": true
+     }
+    ],
+    "false_alerts": [],
+    "missed": []
+   }
+  }
+ },
+ "llm_enabled": false,
+ "llm_calls": 0,
+ "build_seconds": 0.11,
+ "splits": {
+  "01_normal_day": "dev",
+  "02_repeat_visitor": "dev",
+  "03_night_loiter": "dev",
+  "04_intrusion": "dev",
+  "05_drone_safety": "dev",
+  "06_fire": "dev",
+  "07_noisy_inputs": "dev",
+  "08_heldout_late_courier": "heldout",
+  "09_heldout_three_visits": "heldout"
+ }
+}
