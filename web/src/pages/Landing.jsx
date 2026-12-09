@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import { useData, useRun } from "../lib/data";
@@ -6,6 +6,7 @@ import { clockAt, hhmm, minutesOf, sevColor } from "../lib/format";
 import { Counter, Sev } from "../components/ui";
 import { Mark } from "../components/Icons";
 import PropertyPlan from "../components/PropertyPlan";
+import { Magnetic, Marquee, Reticle, Reveal, ScrollProgress, Tilt, Topo, useParallax } from "../components/fx";
 
 const Hero3D = lazy(() => import("../components/Hero3D"));
 
@@ -92,7 +93,7 @@ function AlertSlip() {
   const a = run?.alerts[0];
   if (!a) return <div className="skel" style={{ height: 280, background: "#1a2c33" }} />;
   return (
-    <article style={{ border: "1px solid #31474d", borderRadius: 6, overflow: "hidden", background: "#132228" }}>
+    <Tilt><article className="spot glow" style={{ border: "1px solid #31474d", borderRadius: 6, overflow: "hidden", background: "#132228", boxShadow: "0 30px 60px -30px #000" }}>
       <div style={{ height: 6, background: `linear-gradient(90deg, ${sevColor("HIGH")}, ${sevColor(a.severity)})` }} />
       <div style={{ padding: "26px 28px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
@@ -106,8 +107,23 @@ function AlertSlip() {
         <p style={{ margin: 0, color: "#eef3ee", fontWeight: 600 }}>{a.recommendation}</p>
         <p style={{ margin: "20px 0 0", color: "#5d6e69", fontSize: 13 }}>Evidence: {a.evidence_frame_ids.length} frames. Rule {a.rule_id}.</p>
       </div>
-    </article>
+    </article></Tilt>
   );
+}
+
+function LogTape() {
+  const a = useRun("03_night_loiter").run, b = useRun("04_intrusion").run, c = useRun("02_repeat_visitor").run;
+  const items = useMemo(() => {
+    const out = [];
+    for (const r of [c, a, b]) {
+      if (!r) continue;
+      const animals = new Set(r.entities.filter((e) => e.obj_class === "animal").map((e) => e.entity_id));
+      for (const e of r.events) if (!animals.has(e.entity_id) && e.kind !== "DWELL") out.push({ t: hhmm(e.ts), text: e.log_text.replace(/, \d\d:\d\d\.?( — .*)?$/, "$1") });
+      for (const al of r.alerts) out.push({ t: hhmm(al.first_ts), text: al.text.replace(/, \d\d:\d\d.*$/, ""), alert: true });
+    }
+    return out.slice(0, 28);
+  }, [a, b, c]);
+  return <Marquee items={items} speed={70} />;
 }
 
 export default function Landing() {
@@ -116,21 +132,24 @@ export default function Landing() {
   const [gl] = useState(webglOK);
   const agent = metrics?.modes?.agent, base = metrics?.modes?.baseline;
   const zones = index?.property?.zones;
+  const heroRef = useRef(null);
+  const par = useParallax(140);
 
   useEffect(() => { document.documentElement.dataset.time = "night"; document.title = "Vigil: drone security analyst"; }, []);
 
   return (
     <div className="landing">
+      <ScrollProgress />
       <nav className="l-nav" aria-label="Main">
         <Link to="/" className="brand" style={{ color: "#eef3ee" }}><Mark /> Vigil</Link>
         <a className="nav-link" href="#memory">Memory</a>
         <a className="nav-link" href="#alerts">Alerts</a>
         <a className="nav-link" href="#evidence">Results</a>
         <Link className="nav-link" to="/how">How it works</Link>
-        <Link className="btn small" to="/console">Open the console</Link>
+        <Magnetic><Link className="btn small" to="/console">Open the console</Link></Magnetic>
       </nav>
 
-      <header className="hero">
+      <header className="hero" ref={(el) => { heroRef.current = el; par.ref.current = el; }}>
         <div className="hero-canvas" aria-hidden="true">
           {gl ? (
             <Suspense fallback={null}><Hero3D reduced={!!reduced} /></Suspense>
@@ -139,7 +158,8 @@ export default function Landing() {
           )}
         </div>
         <div className="hero-shade" />
-        <div className="hero-copy">
+        <Reticle zoneRef={heroRef} />
+        <motion.div className="hero-copy" style={{ y: par.y, opacity: par.opacity }}>
           <h1 className="d-1">
             {["The drone watches.", "Vigil remembers."].map((l, i) => (
               <motion.span key={l} className="line" initial={{ opacity: 0, y: 40 }} animate={{ opacity: 1, y: 0 }}
@@ -151,22 +171,24 @@ export default function Landing() {
             and tells you only what needs you, with the reason and the next step.
           </motion.p>
           <motion.div className="hero-actions" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.9 }}>
-            <Link className="btn" to="/console/replay?run=03_night_loiter">Watch the midnight replay</Link>
-            <Link className="btn ghost" to="/console">Open the console</Link>
+            <Magnetic><Link className="btn" to="/console/replay?run=03_night_loiter">Watch the midnight replay</Link></Magnetic>
+            <Magnetic><Link className="btn ghost" to="/console">Open the console</Link></Magnetic>
           </motion.div>
-        </div>
+        </motion.div>
         <HeroLog />
       </header>
+      <LogTape />
 
       <section id="memory" className="section paper" data-time="day">
+        <Topo className="topo abs" />
         <div className="split">
           <div>
             <p className="kicker">Memory across the whole day</p>
-            <h2 className="d-2">A blue pickup at 9:14 is a visitor. The same pickup at 13:52 is a pattern.</h2>
+            <Reveal className="d-2">A blue pickup at 9:14 is a visitor. The same pickup at 13:52 is a pattern.</Reveal>
             <p className="lede">Vigil keeps a record of every vehicle and person it tracks, split into visits. When an unregistered vehicle comes back,
               it says so. The owner’s registered car comes and goes all day without a single alert.</p>
           </div>
-          <div className="panel panel-pad"><VisitStrip /></div>
+          <div className="panel panel-pad" style={{ background: "var(--paper)", boxShadow: "var(--shadow)" }}><VisitStrip /></div>
         </div>
       </section>
 
@@ -175,7 +197,7 @@ export default function Landing() {
           <AlertSlip />
           <div>
             <p className="kicker">Rules decide, the analyst explains</p>
-            <h2 className="d-2" style={{ color: "#eef3ee" }}>Every alert arrives with its reason and its next step.</h2>
+            <Reveal className="d-2" style={{ color: "#eef3ee" }}>Every alert arrives with its reason and its next step.</Reveal>
             <p className="lede">Alerts come from plain rules you can read and test: after hours, how long, how often, which zone. An analyst
               layer adds why it matters and what to do. It can raise a warning but never quietly drop one.</p>
           </div>
@@ -183,8 +205,9 @@ export default function Landing() {
       </section>
 
       <section id="evidence" className="section paper" data-time="day">
+        <Topo className="topo abs" lines={10} />
         <p className="kicker">Measured on labelled scenarios</p>
-        <h2 className="d-2" style={{ maxWidth: "18ch" }}>Memory is what makes the alerts worth reading.</h2>
+        <Reveal className="d-2" style={{ maxWidth: "18ch" }}>Memory is what makes the alerts worth reading.</Reveal>
         <div className="stats" style={{ marginTop: 36 }}>
           <div><span className="num"><Counter value={agent ? agent.dev.f1 * 100 : null} />%</span><span className="label">Alert F1 with memory</span></div>
           <div><span className="num"><Counter value={base ? base.dev.f1 * 100 : null} />%</span><span className="label">Same rules, no memory</span></div>
@@ -195,13 +218,14 @@ export default function Landing() {
           Without memory the same rules cannot see loitering or a returning car, and they repeat every alert frame after frame.
           The held-out scenarios were written after tuning. They caught a real weakness: a courier waiting at the gate at night was flagged as loitering.
         </p>
-        <Link className="btn ghost" to="/console/evaluation" style={{ marginTop: 10 }}>See the full evaluation</Link>
+        <Magnetic style={{ marginTop: 10 }}><Link className="btn ghost" to="/console/evaluation">See the full evaluation</Link></Magnetic>
       </section>
 
       <section className="section paper" data-time="day" style={{ borderTop: "1px solid var(--line)" }}>
         <p className="kicker">How a frame becomes a decision</p>
-        <h2 className="d-2" style={{ maxWidth: "20ch" }}>Six steps, the same code offline and live.</h2>
+        <Reveal className="d-2" style={{ maxWidth: "20ch" }}>Six steps, the same code offline and live.</Reveal>
         <ol className="pipeline" style={{ padding: 0 }}>
+          <span className="signal" aria-hidden="true" />
           {[
             ["Perceive", "Text or video frames become structured objects: what, colour, make, where, doing what."],
             ["Check the drone", "Telemetry is watched for low battery, lost link, geofence and altitude."],
@@ -216,10 +240,11 @@ export default function Landing() {
       </section>
 
       <section className="section" style={{ paddingTop: 100, paddingBottom: 100 }}>
-        <h2 className="d-2" style={{ color: "#eef3ee", maxWidth: "16ch" }}>See a night at Hillcrest Residence, frame by frame.</h2>
+        <Reveal className="d-2" style={{ color: "#eef3ee", maxWidth: "16ch" }}>See a night at Hillcrest Residence, frame by frame.</Reveal>
         <div className="hero-actions" style={{ marginTop: 26 }}>
-          <Link className="btn" to="/console/replay?run=04_intrusion">Replay the fence intrusion</Link>
-          <Link className="btn ghost" to="/console/ask">Ask the analyst a question</Link>
+          <Magnetic><Link className="btn" to="/console/replay?run=04_intrusion">Replay the fence intrusion</Link></Magnetic>
+          <Magnetic><Link className="btn ghost" to="/console/video">Upload your own video</Link></Magnetic>
+          <Magnetic><Link className="btn ghost" to="/console/ask">Ask the analyst a question</Link></Magnetic>
         </div>
       </section>
       <footer className="footer">

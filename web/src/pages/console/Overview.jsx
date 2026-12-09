@@ -4,10 +4,12 @@ import { useData, useRun, useSelectedRun } from "../../lib/data";
 import { finalState } from "../../lib/replay";
 import { SEV, hhmm, sevColor } from "../../lib/format";
 import PropertyPlan from "../../components/PropertyPlan";
-import { Empty, ErrorNote, Sev, Skeleton } from "../../components/ui";
+import { Counter, Empty, ErrorNote, Sev, Skeleton } from "../../components/ui";
+import { useState } from "react";
 
 export function Timeline({ run, at, onSeek }) {
   const n = run.frames.length;
+  const [hover, setHover] = useState(null);
   const pos = (i) => (n <= 1 ? 50 : (i / (n - 1)) * 100);
   const idx = new Map(run.frames.map((f, i) => [f.frame_id, i]));
   const seek = (e) => {
@@ -18,7 +20,12 @@ export function Timeline({ run, at, onSeek }) {
   return (
     <div>
       <div className="timeline" onPointerDown={(e) => { seek(e); e.currentTarget.setPointerCapture(e.pointerId); }}
-        onPointerMove={(e) => e.buttons && seek(e)} role="slider" aria-label="Frames" aria-valuemin={1} aria-valuemax={n}
+        onPointerMove={(e) => {
+          if (e.buttons) seek(e);
+          const r = e.currentTarget.getBoundingClientRect();
+          setHover(Math.max(0, Math.min(n - 1, Math.round(((e.clientX - r.left) / r.width) * (n - 1)))));
+        }}
+        onPointerLeave={() => setHover(null)} role="slider" aria-label="Frames" aria-valuemin={1} aria-valuemax={n}
         aria-valuenow={(at ?? n - 1) + 1} tabIndex={0}
         onKeyDown={(e) => { if (e.key === "ArrowRight") onSeek?.(Math.min(n - 1, (at ?? 0) + 1)); if (e.key === "ArrowLeft") onSeek?.(Math.max(0, (at ?? 0) - 1)); }}>
         {run.frames.map((f, i) => (
@@ -31,6 +38,14 @@ export function Timeline({ run, at, onSeek }) {
             style={{ left: `${pos(i)}%`, height: 22 + SEV.indexOf(a.severity) * 8, background: sevColor(a.severity) }} />;
         })}
         {at != null && <span className="head" style={{ left: `calc(${pos(at)}% - 1px)` }} />}
+        {hover != null && (
+          <>
+            <span className="tl-hover" style={{ left: `${pos(hover)}%` }} />
+            <span className="tl-tip" style={{ left: `clamp(80px, ${pos(hover)}%, calc(100% - 80px))` }}>
+              {run.frames[hover].ts.slice(11, 16)}, {run.frames[hover].description}
+            </span>
+          </>
+        )}
       </div>
       <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6 }} className="small muted">
         <span>{hhmm(run.frames[0].ts)}</span><span>{n} frames</span><span>{hhmm(run.frames.at(-1).ts)}</span>
@@ -81,9 +96,9 @@ export default function Overview() {
             <p className="summary-line">{run.one_sentence}</p>
           </div>
           <div className="stats">
-            <div><span className="num">{run.frames.length}</span><span className="small muted">Frames</span></div>
-            <div><span className="num">{visitors}</span><span className="small muted">Visitors</span></div>
-            <div><span className="num">{run.alerts.length}</span><span className="small muted">Alerts</span></div>
+            <div><span className="num"><Counter value={run.frames.length} duration={0.8} /></span><span className="small muted">Frames</span></div>
+            <div><span className="num"><Counter value={visitors} duration={0.8} /></span><span className="small muted">Visitors</span></div>
+            <div><span className="num"><Counter value={run.alerts.length} duration={0.8} /></span><span className="small muted">Alerts</span></div>
             <div><span className="num" style={{ color: top ? sevColor(top) : "var(--clear)", fontSize: 30, paddingTop: 6 }}>{top ? top[0] + top.slice(1).toLowerCase() : "Clear"}</span><span className="small muted">Highest</span></div>
           </div>
           <div>

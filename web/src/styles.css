@@ -377,3 +377,120 @@ button.chip:hover { border-color: var(--ink); color: var(--ink); }
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
 }
 [data-motion="reduced"] *, [data-motion="reduced"] *::before { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; }
+
+/* ------------------------------------------------------------------ Motion layer */
+/* Buttons: a light sweep crosses on hover */
+.btn { position: relative; overflow: hidden; isolation: isolate; }
+.btn::after {
+  content: ""; position: absolute; inset: -2px; z-index: -1; pointer-events: none;
+  background: linear-gradient(105deg, transparent 35%, color-mix(in srgb, var(--paper) 45%, transparent) 50%, transparent 65%);
+  transform: translateX(-120%); transition: transform 0.7s var(--ease);
+}
+.btn:hover::after { transform: translateX(120%); }
+.btn.ghost::after { background: linear-gradient(105deg, transparent 35%, color-mix(in srgb, var(--ink) 14%, transparent) 50%, transparent 65%); }
+.btn:hover { box-shadow: 0 10px 24px -14px color-mix(in srgb, var(--ink) 70%, transparent); }
+.landing .btn:hover { box-shadow: 0 0 0 1px #eef3ee33, 0 14px 30px -12px #6cc2b455; }
+
+/* Spotlight border: a soft glow that follows the pointer around a card */
+.spot, .panel, .frame-card, .plan-wrap, .chat { position: relative; }
+.spot::before, .panel::before, .frame-card::before, .plan-wrap::before, .chat::before {
+  content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; opacity: 0; z-index: 1;
+  background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--clear) 55%, transparent), transparent 70%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  padding: 1px; transition: opacity 0.3s;
+}
+.spot:hover::before, .panel:hover::before, .frame-card:hover::before, .plan-wrap:hover::before, .chat:hover::before { opacity: 1; }
+.spot.glow::after, .panel::after, .frame-card::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity 0.3s;
+  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--clear) 9%, transparent), transparent 60%);
+}
+.spot.glow:hover::after, .panel:hover::after, .frame-card:hover::after { opacity: 1; }
+
+/* Lists and rows respond to the pointer */
+.alert-row { transition: background 0.2s, transform 0.25s var(--ease); }
+.alert-row:hover { transform: translateX(4px); }
+.alert-row .bar { transition: transform 0.25s var(--ease); transform-origin: left; }
+.alert-row:hover .bar { transform: scaleX(1.8); box-shadow: 0 0 14px var(--c); }
+.table tr.click td { transition: background 0.15s; }
+.table tr.click:hover td:first-child { box-shadow: inset 3px 0 0 var(--ink); }
+.visitor { transition: background 0.2s; border-radius: 4px; }
+.visitor:hover { background: color-mix(in srgb, var(--paper-2) 70%, transparent); }
+.track .v { transition: transform 0.25s var(--ease), filter 0.25s; }
+.visitor:hover .track .v { transform: scaleY(1.25); filter: brightness(1.1); }
+.chip { transition: border-color 0.15s, color 0.15s, background 0.15s, transform 0.15s; }
+button.chip:hover { transform: translateY(-1px); }
+.contact figure { transition: transform 0.3s var(--ease); }
+.contact figure:hover { transform: translateY(-3px); }
+.contact figure img { transition: filter 0.3s; }
+.contact figure:hover img { filter: saturate(1.15) contrast(1.05); }
+.icon-btn { transition: border-color 0.15s, transform 0.15s; }
+.icon-btn:hover { transform: rotate(-4deg); }
+
+/* Rail: sliding active marker */
+.rail a.nav { z-index: 0; transition: color 0.2s; }
+.rail a.nav.active { background: transparent; }
+.rail .nav-pill { position: absolute; inset: 0; border-radius: var(--r-s); background: var(--paper-3); z-index: -1; }
+.rail .nav-pill::before { content: ""; position: absolute; left: -14px; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--heat-high); }
+.rail a.nav svg { transition: transform 0.25s var(--ease); }
+.rail a.nav:hover svg { transform: translateX(2px) scale(1.08); }
+
+/* Drifting topography behind the console and paper sections */
+.topo { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; opacity: 0.38; }
+.topo.abs { position: absolute; }
+.topo-drift { animation: drift 60s linear infinite; }
+@keyframes drift { from { transform: translateX(0); } to { transform: translateX(-1200px); } }
+[data-time="night"] .topo { opacity: 0.5; }
+.section.paper { overflow: hidden; }
+.section.paper > *:not(.topo) { position: relative; z-index: 1; }
+
+/* Telemetry tape */
+.tape { overflow: hidden; border-top: 1px solid #22343a; border-bottom: 1px solid #22343a; background: #0c1619; padding: 14px 0;
+  -webkit-mask: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); mask: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); }
+.tape-track { display: flex; gap: 48px; width: max-content; animation: tape linear infinite; }
+.tape:hover .tape-track { animation-play-state: paused !important; }
+.tape-item { white-space: nowrap; color: #b4c2b9; font-size: 15px; }
+.tape-item b { font-family: var(--display); font-weight: 600; color: #87978f; margin-right: 10px; font-variant-numeric: tabular-nums; }
+.tape-item.alert { color: #ffb4a0; }
+.tape-item.alert::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--heat-critical); margin-right: 10px; box-shadow: 0 0 10px var(--heat-critical); }
+@keyframes tape { to { transform: translateX(-50%); } }
+
+/* Scroll progress, heat coloured */
+.scroll-progress { position: fixed; left: 0; right: 0; top: 0; height: 2px; z-index: 60; transform-origin: 0 50%;
+  background: linear-gradient(90deg, var(--heat-low), var(--heat-medium), var(--heat-high), var(--heat-critical)); }
+
+/* Sensor reticle in the hero */
+.reticle { position: absolute; left: -60px; top: -60px; width: 120px; height: 120px; z-index: 4; pointer-events: none; color: #9fe0d0; mix-blend-mode: screen; }
+.reticle-spin { animation: spin 6s linear infinite; transform-origin: center; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.hero { cursor: crosshair; }
+
+/* Pipeline: a signal travels along the rule and lights each step */
+.pipeline { position: relative; }
+.pipeline .signal { position: absolute; top: -6px; left: 0; width: 11px; height: 11px; border-radius: 50%; background: var(--heat-high);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--heat-high) 25%, transparent), 0 0 18px var(--heat-high); animation: signal 7s cubic-bezier(.6,0,.4,1) infinite; z-index: 2; }
+@keyframes signal { 0% { left: 0; opacity: 0; } 6% { opacity: 1; } 88% { opacity: 1; } 100% { left: calc(100% - 11px); opacity: 0; } }
+.pipeline li { transition: transform 0.3s var(--ease); cursor: default; }
+.pipeline li:hover { transform: translateY(-4px); }
+.pipeline li::before { transition: transform 0.3s var(--ease), background 0.3s; }
+.pipeline li:hover::before { transform: scale(1.6); background: var(--heat-high); }
+.pipeline li:nth-child(n) h3 { transition: color 0.3s; }
+.pipeline li:hover h3 { color: var(--heat-high); }
+
+/* Stats: hover lifts the number */
+.stats > div { transition: background 0.25s; }
+.stats > div:hover { background: color-mix(in srgb, var(--paper-2) 60%, transparent); }
+.stats .num { transition: transform 0.3s var(--ease); display: block; }
+.stats > div:hover .num { transform: translateY(-3px); }
+
+/* Timeline hover read-out */
+.tl-tip { position: absolute; bottom: calc(100% + 8px); transform: translateX(-50%); background: var(--ink); color: var(--paper); font-size: 12.5px;
+  padding: 6px 10px; border-radius: 4px; white-space: nowrap; pointer-events: none; max-width: 320px; overflow: hidden; text-overflow: ellipsis; z-index: 5; }
+.tl-hover { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--ink-2); pointer-events: none; opacity: 0.6; }
+
+/* Plan zone hover */
+.zone-hit { transition: opacity 0.2s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .topo-drift, .tape-track, .pipeline .signal, .reticle-spin { animation: none !important; }
+}
+[data-motion="reduced"] .topo-drift, [data-motion="reduced"] .tape-track, [data-motion="reduced"] .pipeline .signal { animation: none !important; }

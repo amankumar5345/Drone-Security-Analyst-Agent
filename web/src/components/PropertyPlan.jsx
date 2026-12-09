@@ -1,4 +1,4 @@
-import { memo, useMemo } from "react";
+import { memo, useMemo, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { sevColor } from "../lib/format";
 
@@ -151,6 +151,7 @@ function Drone({ x, y, reduced }) {
 
 export default function PropertyPlan({ zones, droneZone, dock, trail = [], present = [], heatByZone = {}, focusZone, onZoneClick, showLabels = true, compact = false }) {
   const reduced = useReducedMotion();
+  const [hz, setHz] = useState(null);
   const pos = (z) => (z && zones?.[z] ? [zones[z].x, zones[z].y] : dock ? [dock.x, dock.y] : [915, 462]);
   const [dx, dy] = pos(droneZone);
   const byZone = {};
@@ -212,7 +213,10 @@ export default function PropertyPlan({ zones, droneZone, dock, trail = [], prese
         const active = z === droneZone || z === focusZone;
         return (
           <g key={z} transform={`translate(${info.x} ${info.y})`} onClick={onZoneClick ? () => onZoneClick(z) : undefined}
+            onPointerEnter={() => setHz(z)} onPointerLeave={() => setHz(null)}
             style={{ cursor: onZoneClick ? "pointer" : "default" }}>
+            <motion.circle r="44" fill="var(--ink)" fillOpacity="0.05" stroke="var(--ink)" strokeWidth="1.2" strokeDasharray="4 4"
+              initial={false} animate={{ scale: hz === z ? 1 : 0.3, opacity: hz === z ? 1 : 0 }} transition={{ type: "spring", stiffness: 260, damping: 22 }} />
             {info.restricted
               ? <rect x="-5" y="-5" width="10" height="10" fill={active ? "var(--ink)" : "var(--paper)"} stroke="var(--ink)" strokeWidth="1.5" />
               : <circle r={compact ? 4 : 5} fill={active ? "var(--ink)" : "var(--paper)"} stroke="var(--ink)" strokeWidth="1.5" />}
@@ -225,7 +229,7 @@ export default function PropertyPlan({ zones, droneZone, dock, trail = [], prese
                 </text>
               );
             })()}
-            {onZoneClick && <circle r="40" fill="transparent" />}
+            <circle r="40" fill="transparent" />
           </g>
         );
       })}
@@ -246,6 +250,24 @@ export default function PropertyPlan({ zones, droneZone, dock, trail = [], prese
       })}
 
       <Drone x={dx} y={dy} reduced={reduced} />
+
+      {hz && zones?.[hz] && (() => {
+        const z = zones[hz];
+        const here = (byZone[hz] || []).length;
+        const lines = [z.label, z.restricted ? "Restricted 22:00 to 05:00" : "Open zone", here ? `${here} on site now` : "Nobody here now"];
+        if (heatByZone[hz]) lines.push(`${heatByZone[hz][0]}${heatByZone[hz].slice(1).toLowerCase()} alert`);
+        if (onZoneClick) lines.push("Select to see its frames");
+        const w = 210, h = 22 + lines.length * 21;
+        const x = Math.min(Math.max(z.x - w / 2, 8), W - w - 8), y = z.y > 300 ? z.y - h - 56 : z.y + 52;
+        return (
+          <motion.g initial={{ opacity: 0, y: y + 6 }} animate={{ opacity: 1, y }} style={{ pointerEvents: "none" }}>
+            <rect x={x} y={0} width={w} height={h} rx="6" fill="var(--ink)" />
+            {lines.map((l, i) => (
+              <text key={i} x={x + 14} y={30 + i * 21} fill="var(--paper)" style={{ font: `${i === 0 ? 600 : 400} ${i === 0 ? 16 : 14}px var(--text)`, opacity: i === 0 ? 1 : 0.8 }}>{l}</text>
+            ))}
+          </motion.g>
+        );
+      })()}
     </svg>
   );
 }

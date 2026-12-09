@@ -7,6 +7,7 @@ import { DataProvider, useData } from "./lib/data";
 import Landing from "./pages/Landing";
 import ConsoleLayout from "./pages/console/Layout";
 import Overview from "./pages/console/Overview";
+import { SpotlightTracker } from "./components/fx";
 
 const Replay = lazy(() => import("./pages/console/Replay"));
 const Alerts = lazy(() => import("./pages/console/Alerts"));
@@ -36,6 +37,7 @@ function App() {
   const { prefs } = useData();
   return (
     <MotionConfig reducedMotion={prefs.motion === "reduced" ? "always" : "user"}>
+      <SpotlightTracker />
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/how" element={<Page><How /></Page>} />

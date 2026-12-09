@@ -5,6 +5,7 @@ import { useData, useRun, useSelectedRun } from "../../lib/data";
 import { isNightRun, spanLabel } from "../../lib/format";
 import { IconAlert, IconAsk, IconChart, IconFilm, IconFlow, IconIndex, IconPlan, IconReplay, IconSettings, IconVisitors, Mark } from "../../components/Icons";
 import { ErrorNote } from "../../components/ui";
+import { Topo } from "../../components/fx";
 
 const NAV = [
   ["", "Overview", IconPlan],
@@ -51,12 +52,18 @@ export default function ConsoleLayout() {
 
   return (
     <div className="console grain">
+      <Topo />
       <aside className="rail" aria-label="Console">
         <Link to="/" className="brand" style={{ color: "var(--ink)", "--mark-fill": "var(--paper)" }}><Mark size={24} /> Vigil</Link>
         {NAV.map(([to, label, Icon]) => (
           <NavLink key={to} end={to === ""} to={`/console${to ? "/" + to : ""}${q}`} className={({ isActive }) => `nav${isActive ? " active" : ""}`}>
-            <Icon /> {label}
-            {to === "alerts" && openAlerts > 0 && <span className="badge">{openAlerts}</span>}
+            {({ isActive }) => (
+              <>
+                {isActive && <motion.span layoutId="nav-pill" className="nav-pill" transition={{ type: "spring", stiffness: 420, damping: 34 }} />}
+                <Icon /> {label}
+                {to === "alerts" && openAlerts > 0 && <span className="badge">{openAlerts}</span>}
+              </>
+            )}
           </NavLink>
         ))}
         <NavLink to="/how" className="nav"><IconFlow /> How it works</NavLink>
