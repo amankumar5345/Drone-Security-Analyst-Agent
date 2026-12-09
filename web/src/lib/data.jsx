@@ -6,6 +6,8 @@ import { useSearchParams } from "react-router-dom";
    so the API status is tracked as online / waking / offline. */
 
 export const API = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+export const mediaUrl = (u) => (u && u.startsWith("/media/") ? `${API}${u}` : u);
+export const isUploadRun = (id) => typeof id === "string" && id.startsWith("vid-");
 const DataCtx = createContext(null);
 const runCache = new Map();
 
@@ -72,6 +74,8 @@ export function DataProvider({ children }) {
 
 export const useData = () => useContext(DataCtx);
 
+export function cacheRun(run) { runCache.set(run.run_id, run); }
+
 export function useRun(runId) {
   const [state, setState] = useState(() => ({ run: runCache.get(runId) || null, error: null }));
   useEffect(() => {
@@ -79,7 +83,7 @@ export function useRun(runId) {
     if (runCache.has(runId)) { setState({ run: runCache.get(runId), error: null }); return; }
     setState({ run: null, error: null });
     let live = true;
-    getJSON(`/data/runs/${runId}.json`)
+    (isUploadRun(runId) ? getJSON(`${API}/api/runs/${runId}/bundle`) : getJSON(`/data/runs/${runId}.json`))
       .then((r) => { runCache.set(runId, r); if (live) setState({ run: r, error: null }); })
       .catch((e) => live && setState({ run: null, error: e }));
     return () => { live = false; };
@@ -93,7 +97,7 @@ export function useSelectedRun() {
   const { index } = useData();
   const ids = index?.scenarios.map((s) => s.id) || [];
   let runId = params.get("run") || DEFAULT_RUN;
-  if (ids.length && !ids.includes(runId)) runId = ids[0];
+  if (ids.length && !ids.includes(runId) && !isUploadRun(runId)) runId = ids[0];
   const setRun = (id) => { const p = new URLSearchParams(params); p.set("run", id); setParams(p, { replace: true }); };
   return [runId, setRun];
 }

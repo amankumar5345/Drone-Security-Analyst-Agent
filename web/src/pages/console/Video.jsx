@@ -1,51 +1,230 @@
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import { Empty, Skeleton } from "../../components/ui";
+import { useEffect, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { AnimatePresence, motion } from "framer-motion";
+import { api, cacheRun, isUploadRun, useData, useRun } from "../../lib/data";
+import { grabFrame, loadDetector, markMotion, openVideo, planTimes, vehicleColour, VEHICLES } from "../../lib/videoAnalyze";
+import { sevColor } from "../../lib/format";
+import { DetChips, Empty, FrameImage, Sev } from "../../components/ui";
+
+const nowHHMM = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+const STAGES = [
+  ["read", "Read the video and take a frame every few seconds"],
+  ["detect", "Find people, vehicles and animals in your browser"],
+  ["server", "Send the frames to the agent"],
+  ["captioning", "Describe key frames with the vision model"],
+  ["analysing", "Track visitors, apply the rules and index every frame"],
+];
+
+function Stage({ label, state, detail }) {
+  const done = state === "done", active = state === "active";
+  return (
+    <li style={{ display: "grid", gridTemplateColumns: "22px minmax(0,1fr)", gap: 12, padding: "8px 0", opacity: state === "todo" ? 0.45 : 1 }}>
+      <span style={{ width: 14, height: 14, marginTop: 4, borderRadius: "50%", border: "2px solid var(--ink)",
+        background: done ? "var(--ink)" : "transparent", animation: active ? "blink 1s infinite" : undefined }} aria-hidden="true" />
+      <span><span style={{ fontWeight: active ? 600 : 500 }}>{label}</span>{detail && <span className="small muted" style={{ display: "block" }}>{detail}</span>}</span>
+    </li>
+  );
+}
+
+function Results({ runId }) {
+  const { run, error } = useRun(runId);
+  if (error) return <Empty title="This upload has expired">Uploaded videos are kept for two hours on the free server. Upload the clip again to analyse it.</Empty>;
+  if (!run) return <div className="skel" style={{ height: 300 }} />;
+  const q = `?run=${runId}`;
+  return (
+    <section style={{ display: "grid", gap: 26 }}>
+      <div className="split" style={{ alignItems: "start" }}>
+        <div>
+          <p className="label" style={{ margin: "0 0 6px" }}>In one sentence</p>
+          <p className="summary-line">{run.one_sentence}</p>
+          <p className="small muted">{run.frames.length} frames analysed. {run.stats.captions ? `${run.stats.captions} key frames described by the vision model.` : "Descriptions come from the detector; add a free Gemini key on the server for richer captions."}</p>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 12 }}>
+            <Link className="btn" to={`/console/replay${q}`}>Replay on the plan</Link>
+            <Link className="btn ghost" to={`/console/ask${q}`}>Ask about this video</Link>
+            <Link className="btn ghost" to={`/console/index${q}`}>Search its frames</Link>
+          </div>
+        </div>
+        <div>
+          <p className="label" style={{ margin: "0 0 6px" }}>Alerts</p>
+          {run.alerts.length === 0 ? <p className="muted" style={{ marginTop: 0 }}>No rule fired for this clip at the time and zone you chose.</p> : run.alerts.map((a) => (
+            <Link key={a.alert_id} to={`/console/alerts${q}&id=${encodeURIComponent(a.alert_id)}`} className="alert-row" style={{ "--c": sevColor(a.severity) }}>
+              <span className="bar" /><span><span className="t">{a.text}</span><span className="small muted" style={{ display: "block", marginTop: 2 }}><Sev s={a.severity} /></span></span>
+            </Link>
+          ))}
+          <p className="label" style={{ margin: "16px 0 6px" }}>Tracked</p>
+          <p style={{ margin: 0 }}>{run.entities.length ? run.entities.map((e) => `${e.label}${e.visit_count > 1 ? ` (${e.visit_count} visits)` : ""}`).join(", ") : "Nothing the detector recognises."}</p>
+        </div>
+      </div>
+      <div className="contact">
+        {run.frames.map((f) => (
+          <figure key={f.frame_id}>
+            <FrameImage src={f.image_url} dets={f.detections} alt={f.description} />
+            <figcaption>
+              <span className="num" style={{ fontSize: 16 }}>{f.ts.slice(11, 19)}</span>
+              <span>{f.description}</span>
+              <DetChips dets={f.detections} />
+            </figcaption>
+          </figure>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 export default function Video() {
-  const [state, setState] = useState({ loading: true, data: null });
-  useEffect(() => {
-    fetch("/data/video_compare.json").then((r) => (r.ok ? r.json() : null)).catch(() => null)
-      .then((data) => setState({ loading: false, data }));
-  }, []);
-  const d = state.data;
+  const { index, health } = useData();
+  const [params, setParams] = useSearchParams();
+  const resultRun = isUploadRun(params.get("run")) ? params.get("run") : null;
+  const [file, setFile] = useState(null);
+  const [opts, setOpts] = useState({ zone: "driveway", start: nowHHMM(), interval: 2, max: 60, name: "" });
+  const [stage, setStage] = useState(null);
+  const [detail, setDetail] = useState({});
+  const [thumbs, setThumbs] = useState([]);
+  const [err, setErr] = useState(null);
+  const [drag, setDrag] = useState(false);
+  const cancel = useRef(false);
+  const online = health.state === "online";
+  const busy = stage && stage !== "done";
+
+  useEffect(() => () => { cancel.current = true; }, []);
+
+  const order = STAGES.map(([id]) => id);
+  const stateOf = (id) => (!stage ? "todo" : stage === "done" ? "done" : order.indexOf(id) < order.indexOf(stage) ? "done" : id === stage ? "active" : "todo");
+
+  async function run() {
+    if (!file) return;
+    if (!online) { setErr("The agent server is waking up. Wait for “Agent online” at the top, then try again."); return; }
+    setErr(null); setThumbs([]); setDetail({}); cancel.current = false;
+    let opened;
+    try {
+      setStage("read");
+      opened = await openVideo(file);
+      const times = planTimes(opened.duration, opts.interval, opts.max);
+      setDetail({ read: `${Math.round(opened.duration)} s of video, ${times.length} frames at one every ${opts.interval} s` });
+      const detectorP = loadDetector((m) => setDetail((d) => ({ ...d, detect: m })));
+      const frames = [];
+      let prev = null;
+      for (let k = 0; k < times.length; k++) {
+        if (cancel.current) return;
+        const canvas = await grabFrame(opened.video, times[k]);
+        if (k === 0) setStage("detect");
+        const { model, backend } = await detectorP;
+        const raw = await model.detect(canvas, 20, 0.45);
+        let dets = raw.map((d) => ({ class: d.class, score: Math.round(d.score * 100) / 100, bbox: d.bbox.map((v) => Math.round(v)),
+          color: VEHICLES.has(d.class) ? vehicleColour(canvas, d.bbox) : undefined }));
+        dets = markMotion(prev, dets, canvas.width);
+        prev = dets;
+        const image = canvas.toDataURL("image/jpeg", 0.72);
+        frames.push({ t_s: times[k], image, detections: dets });
+        setThumbs((t) => [...t, { image, dets }]);
+        setDetail((d) => ({ ...d, detect: `Frame ${k + 1} of ${times.length}, running on ${backend === "webgl" ? "your graphics card" : "your processor"}` }));
+      }
+      setStage("server");
+      const job = await api("/api/video/jobs", { method: "POST", timeout: 90000,
+        body: { name: opts.name || file.name.replace(/\.[^.]+$/, "") || "Uploaded video", zone: opts.zone, start: opts.start, frames } });
+      setDetail((d) => ({ ...d, server: `${job.frames} frames received`, captioning: job.captions ? undefined : "Skipped: no vision model key on the server" }));
+      for (;;) {
+        if (cancel.current) return;
+        await new Promise((r) => setTimeout(r, 1500));
+        const s = await api(`/api/video/jobs/${job.job_id}`);
+        if (s.status === "error") throw new Error(`The agent could not analyse the video: ${s.error}`);
+        if (s.stage === "captioning") { setStage("captioning"); setDetail((d) => ({ ...d, captioning: `Key frame ${s.done + 1} of ${s.total}, paced for the free rate limit` })); }
+        if (s.stage === "analysing") { setStage("analysing"); setDetail((d) => ({ ...d, analysing: `${s.done} of ${s.total} frames` })); }
+        if (s.status === "done") {
+          const bundle = await api(`/api/runs/${job.run_id}/bundle`);
+          cacheRun(bundle);
+          setStage("done");
+          const p = new URLSearchParams(params); p.set("run", job.run_id); setParams(p, { replace: true });
+          break;
+        }
+      }
+    } catch (e) {
+      setErr(e.message || String(e)); setStage(null);
+    } finally {
+      if (opened) URL.revokeObjectURL(opened.url);
+    }
+  }
+
   return (
     <div className="page">
       <div className="page-head">
         <div>
           <h1 className="d-2">Real video</h1>
-          <p className="lede">The same agent on real footage. YOLO finds the objects, a vision-language model writes each caption,
-            and the two are merged into the same detections the text frames use.</p>
+          <p className="lede">Upload any clip. Your browser finds the people and vehicles; the agent on the server remembers them,
+            applies the rules for the zone and time you choose, and indexes every frame.</p>
         </div>
       </div>
-      {state.loading ? <Skeleton h={300} /> : !d ? (
-        <Empty title="No real footage has been processed yet"
-          action={<Link className="btn small ghost" to="/console/replay?run=07_noisy_inputs">Meanwhile, replay the noisy-input test</Link>}>
-          <p style={{ margin: "0 0 12px" }}>Video runs offline on a laptop, so the deployed agent stays free and fast. Put a short aerial clip in
-            data/video, then run these commands. The frames, the YOLO and caption comparison and a new replayable run appear here.</p>
-          <pre className="code">{`pip install -r requirements-offline.txt
+
+      {!busy && (
+        <form className="panel panel-pad" onSubmit={(e) => { e.preventDefault(); run(); }} style={{ display: "grid", gap: 18, marginBottom: 28 }}>
+          <label
+            onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
+            onDrop={(e) => { e.preventDefault(); setDrag(false); const f = e.dataTransfer.files?.[0]; if (f) setFile(f); }}
+            style={{ position: "relative", display: "grid", placeItems: "center", textAlign: "center", gap: 6, padding: "34px 18px", cursor: "pointer",
+              border: `1.5px dashed ${drag ? "var(--ink)" : "var(--line-strong)"}`, borderRadius: 6, background: drag ? "var(--paper-3)" : "transparent" }}>
+            <input type="file" accept="video/*" style={{ position: "absolute", opacity: 0, width: 1, height: 1 }}
+              onChange={(e) => setFile(e.target.files?.[0] || null)} />
+            <span className="d-4">{file ? file.name : "Drop a video here, or choose one"}</span>
+            <span className="small muted">{file ? `${(file.size / 1e6).toFixed(1)} MB. The video stays on your device; only small frames are sent.` : "MP4 or WebM, best under three minutes. Aerial, CCTV or phone footage all work."}</span>
+          </label>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 12 }}>
+            <label className="field"><span>Camera is watching</span>
+              <select className="select" value={opts.zone} onChange={(e) => setOpts({ ...opts, zone: e.target.value })}>
+                {Object.entries(index?.property?.zones || {}).map(([k, v]) => <option key={k} value={k}>{v.label}{v.restricted ? " (restricted at night)" : ""}</option>)}
+              </select>
+            </label>
+            <label className="field"><span>Clip starts at</span>
+              <input className="input" type="time" value={opts.start} onChange={(e) => setOpts({ ...opts, start: e.target.value })} />
+            </label>
+            <label className="field"><span>Take a frame every</span>
+              <select className="select" value={opts.interval} onChange={(e) => setOpts({ ...opts, interval: Number(e.target.value) })}>
+                {[1, 2, 3, 5, 10].map((v) => <option key={v} value={v}>{v} second{v > 1 ? "s" : ""}</option>)}
+              </select>
+            </label>
+            <label className="field"><span>Name (optional)</span>
+              <input className="input" value={opts.name} maxLength={80} placeholder="Driveway, Tuesday night" onChange={(e) => setOpts({ ...opts, name: e.target.value })} />
+            </label>
+          </div>
+          <p className="small muted" style={{ margin: 0 }}>After-hours rules apply between 22:00 and 05:00. Choose a night time and a restricted zone such as the backyard to see how the agent treats someone there. At most {opts.max} frames are analysed.</p>
+          <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+            <button className="btn" disabled={!file}>Analyse video</button>
+            {!online && <span className="small muted">{health.state === "waking" ? "The agent server is waking up; this takes about a minute." : "The agent server is not reachable right now."}</span>}
+          </div>
+          {err && <p role="alert" style={{ color: "var(--heat-high)", margin: 0 }}>{err}</p>}
+        </form>
+      )}
+
+      <AnimatePresence>
+        {busy && (
+          <motion.section initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="split" style={{ alignItems: "start", marginBottom: 28 }}>
+            <div>
+              <h2 className="d-3" style={{ marginTop: 0 }}>Analysing {file?.name}</h2>
+              <ol style={{ listStyle: "none", padding: 0, margin: 0 }}>
+                {STAGES.map(([id, label]) => <Stage key={id} label={label} state={stateOf(id)} detail={detail[id]} />)}
+              </ol>
+              <button className="btn small ghost" style={{ marginTop: 14 }} onClick={() => { cancel.current = true; setStage(null); }}>Stop</button>
+            </div>
+            <div className="contact" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 10 }}>
+              {thumbs.slice(-12).map((t, i) => (
+                <motion.div key={Math.max(0, thumbs.length - 12) + i} initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }}>
+                  <FrameImage src={t.image} dets={t.dets} />
+                </motion.div>
+              ))}
+            </div>
+          </motion.section>
+        )}
+      </AnimatePresence>
+
+      {resultRun && !busy && <Results runId={resultRun} />}
+
+      {!resultRun && !busy && (
+        <section className="sheet" style={{ marginTop: 8 }}>
+          <h2 className="d-4" style={{ margin: "0 0 6px" }}>Higher quality, offline</h2>
+          <p className="muted" style={{ marginTop: 0, maxWidth: "70ch" }}>The same pipeline can also run on a laptop with YOLOv8 and a local vision-language model; the results become a saved run.</p>
+          <pre className="code" style={{ maxWidth: 760 }}>{`pip install -r requirements-offline.txt
 python scripts/video_ingest.py --video data/video/clip.mp4 --zone driveway --vlm ollama --clip
 python scripts/build.py`}</pre>
-        </Empty>
-      ) : (
-        <>
-          <p className="muted" style={{ marginTop: 0 }}>{d.frames.length} frames. Captions by {d.vlm === "ollama" ? "a local model through Ollama" : d.vlm}. {d.credit}</p>
-          <Link className="btn small" to="/console/replay?run=10_real_video" style={{ marginBottom: 22 }}>Replay this footage</Link>
-          <div className="contact">
-            {d.frames.map((f) => (
-              <figure key={f.image}>
-                <img src={f.image} alt={f.vlm || "Video frame"} loading="lazy" style={{ borderRadius: 4, aspectRatio: "16/9", objectFit: "cover", width: "100%" }} />
-                <figcaption>
-                  <span className="num" style={{ fontSize: 16 }}>{f.time}</span>
-                  <span><strong style={{ fontWeight: 600 }}>Caption</strong> {f.vlm || "none"}</span>
-                  <span className="muted"><strong style={{ fontWeight: 600 }}>YOLO</strong> {f.yolo.join(", ") || "nothing"}</span>
-                  {f.clip && <span className="muted"><strong style={{ fontWeight: 600 }}>CLIP</strong> {f.clip}</span>}
-                  <span><strong style={{ fontWeight: 600 }}>Merged</strong> {f.fused.join(", ") || "nothing"}</span>
-                </figcaption>
-              </figure>
-            ))}
-          </div>
-        </>
+        </section>
       )}
     </div>
   );

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, animate, useInView } from "framer-motion";
 import { sevColor, sevName, hhmm, detLabel } from "../lib/format";
+import { mediaUrl } from "../lib/data";
 import { IconClose } from "./Icons";
 
 export const Sev = ({ s }) => <span className={`sev ${s}`}>{sevName[s] || s}</span>;
@@ -84,7 +85,7 @@ export function FrameDetail({ frame, index }) {
     <div>
       <p className="label" style={{ margin: "4px 0 2px" }}>Frame {frame.seq} at {hhmm(frame.ts)}</p>
       <h2 className="d-3" style={{ margin: "0 0 16px", maxWidth: "20ch" }}>{frame.description || frame.caption || "No description"}</h2>
-      {frame.image_url && <img src={frame.image_url} alt={frame.caption || "Video frame"} style={{ borderRadius: 6, marginBottom: 16 }} />}
+      {frame.image_url && <FrameImage src={frame.image_url} dets={frame.detections} alt={frame.caption} style={{ marginBottom: 16 }} />}
       <p className="label">What the agent saw</p>
       <DetChips dets={frame.detections} />
       <p className="small muted" style={{ marginTop: 8 }}>Read by {frame.perception === "regex" ? "the text parser" : frame.perception}.</p>
@@ -128,4 +129,30 @@ export function useToasts() {
     </div>
   );
   return [push, view];
+}
+
+/* A frame with its detection boxes. bbox is in the pixels of the uploaded frame (512 wide). */
+export function FrameImage({ src, dets = [], alt, style }) {
+  const [size, setSize] = useState(null);
+  return (
+    <div style={{ position: "relative", borderRadius: 4, overflow: "hidden", background: "var(--paper-3)", ...style }}>
+      <img src={mediaUrl(src)} alt={alt || "Video frame"} loading="lazy" style={{ width: "100%", display: "block" }}
+        onLoad={(e) => setSize([e.currentTarget.naturalWidth, e.currentTarget.naturalHeight])} />
+      {size && dets.filter((d) => d.bbox?.length === 4).map((d, i) => {
+        const [x, y, w, h] = d.bbox;
+        return (
+          <span key={i} title={detLabel(d)} style={{
+            position: "absolute", left: `${(x / size[0]) * 100}%`, top: `${(y / size[1]) * 100}%`,
+            width: `${(w / size[0]) * 100}%`, height: `${(h / size[1]) * 100}%`,
+            border: `2px solid ${d.obj_class === "person" || d.class === "person" ? "var(--heat-high)" : "var(--heat-low)"}`, borderRadius: 2,
+          }}>
+            <span style={{ position: "absolute", left: 0, top: 0, fontSize: 11, fontWeight: 600, padding: "1px 5px", whiteSpace: "nowrap",
+              background: d.obj_class === "person" || d.class === "person" ? "var(--heat-high)" : "var(--heat-low)", color: "#18252a", borderRadius: 2 }}>
+              {d.class ? `${d.color ? d.color + " " : ""}${d.class}` : detLabel(d)}
+            </span>
+          </span>
+        );
+      })}
+    </div>
+  );
 }

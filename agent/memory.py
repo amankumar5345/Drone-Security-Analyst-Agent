@@ -68,7 +68,10 @@ def run_summary(prop_name: str, entities: list[dict], alerts: list[dict], start:
                       f": “{first}”" + ("" if len(alerts) > 1 else f" ({top['severity'].lower()})"))
     else:
         alert_part = "nothing needed an alert"
-    one = f"Between {hhmm(start)} and {hhmm(end)} Vigil watched {prop_name} and {'saw' if seen.startswith('no ') else 'tracked'} {seen}; {alert_part}."
+    a, b = hhmm(start), hhmm(end)
+    if start and end and a == b:            # a short clip: show seconds
+        a, b = start[11:19], end[11:19]
+    one = f"Between {a} and {b} Vigil watched {prop_name} and {'saw' if seen.startswith('no ') else 'tracked'} {seen}; {alert_part}."
     para_bits = [one]
     sev = Counter(a["severity"] for a in alerts)
     if alerts:

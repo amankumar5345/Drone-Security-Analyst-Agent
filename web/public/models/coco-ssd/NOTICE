@@ -1,0 +1,2 @@
+COCO-SSD (MobileNet v2) TensorFlow.js weights, Apache-2.0.
+Copied from the npm package node-red-contrib-tfjs-coco-ssd 1.0.6 (models/coco-ssd), originally from tensorflow/tfjs-models.

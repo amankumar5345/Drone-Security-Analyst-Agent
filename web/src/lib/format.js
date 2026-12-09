@@ -27,7 +27,9 @@ export function detLabel(d) {
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
-export function spanLabel(start, end) { return `${hhmm(start)} to ${hhmm(end)}`; }
+export function spanLabel(start, end) {
+  return hhmm(start) === hhmm(end) ? `${start.slice(11, 19)} to ${end.slice(11, 19)}` : `${hhmm(start)} to ${hhmm(end)}`;
+}
 
 export const KIND_TEXT = {
   FIRST_SEEN: "Arrived", RETURNED: "Returned", MOVED: "Moved", DWELL: "Lingering", EXITED: "Left",

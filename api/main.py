@@ -6,9 +6,12 @@ If web/dist exists, the dashboard is served from "/" too (single-service deploy)
 """
 from __future__ import annotations
 
+import base64
 import json
 import logging
+import shutil
 import threading
+from concurrent.futures import ThreadPoolExecutor
 import time
 import uuid
 from datetime import timedelta
@@ -33,6 +36,7 @@ from agent.pipeline import AgentSession, load_scenario, scenario_frames  # noqa:
 from agent.providers import get_chain  # noqa: E402
 from agent.qa.agent import ask as qa_ask  # noqa: E402
 from agent.schemas import FrameInput, Telemetry  # noqa: E402
+from agent import video as video_agent  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("vigil.api")
@@ -80,6 +84,7 @@ def health():
     n = DB.execute("SELECT count(*) FROM frames").fetchone()[0]
     return {"status": "ok", "uptime_s": int(time.time() - BOOTED), "frames_indexed": n,
             "runs": DB.execute("SELECT count(*) FROM runs").fetchone()[0], "sandboxes": len(SANDBOXES),
+            "video_jobs": len(JOBS),
             "llm": {"enabled": get_chain().available, "providers": get_chain().status()}}
 
 
@@ -87,7 +92,7 @@ def health():
 def scenarios():
     out = []
     for r in index.list_runs(DB):
-        if r["run_id"].startswith("sbx-"):
+        if r["run_id"].startswith(("sbx-", "vid-")):
             continue
         sent = DB.execute("SELECT text FROM summaries WHERE run_id=? AND scope='sentence'", (r["run_id"],)).fetchone()
         out.append({**r, "one_sentence": sent[0] if sent else None})
@@ -248,6 +253,116 @@ def inject(request: Request, sid: str, body: InjectBody):
         DB.commit()
         sb["last"] = f
     return {**out, "entities": session.entities(), "all_alerts": [a.model_dump() for a in session.alerts.alerts]}
+
+
+# ---------------- uploaded video ----------------
+# The browser samples frames and runs COCO-SSD; the server captions key frames (optional,
+# free Gemini), then runs the normal agent. One job at a time keeps the free instance responsive.
+
+MEDIA = Path(env("MEDIA_DIR", "/tmp/vigil-media"))
+MEDIA.mkdir(parents=True, exist_ok=True)
+JOBS: dict[str, dict] = {}
+JOB_TTL_S = 2 * 60 * 60
+JOB_MAX = 20
+VIDEO_WORKER = ThreadPoolExecutor(max_workers=1)
+MAX_FRAMES = 120
+MAX_IMAGE_BYTES = 220_000
+
+
+class UploadFrame(BaseModel):
+    t_s: float = Field(ge=0, le=3600)
+    image: str = Field(max_length=MAX_IMAGE_BYTES * 2)      # base64 JPEG (data URL prefix allowed)
+    detections: list[dict] = Field(default_factory=list, max_length=60)
+
+
+class VideoJobBody(BaseModel):
+    name: str = Field("Uploaded video", max_length=120)
+    zone: str = "driveway"
+    start: str | None = Field(None, pattern=r"^\d{1,2}:\d{2}$")
+    frames: list[UploadFrame] = Field(min_length=1, max_length=MAX_FRAMES)
+
+
+def _gc_jobs() -> None:
+    now = time.time()
+    for jid, j in list(JOBS.items()):
+        if now - j["created"] > JOB_TTL_S or (len(JOBS) > JOB_MAX and j["status"] in ("done", "error")):
+            with LOCK:
+                index.delete_run(DB, j["run_id"])
+                DB.commit()
+            shutil.rmtree(MEDIA / jid, ignore_errors=True)
+            JOBS.pop(jid, None)
+
+
+def _run_job(jid: str) -> None:
+    job = JOBS[jid]
+
+    def progress(stage, done, total):
+        job.update(stage=stage, done=done, total=total)
+    try:
+        job["status"] = "running"
+        bundle = video_agent.analyze(job, DB, MEDIA / jid, progress, lock=LOCK)
+        job.update(status="done", stage="done", summary=bundle["one_sentence"], alerts=len(bundle["alerts"]),
+                   entities=len(bundle["entities"]), captions=bundle["stats"].get("captions", 0))
+        job.pop("frames", None)
+    except Exception as e:  # noqa: BLE001
+        log.exception("video job %s failed", jid)
+        job.update(status="error", error=str(e))
+        job.pop("frames", None)
+
+
+@app.post("/api/video/jobs")
+@limiter.limit("4/minute")
+def create_video_job(request: Request, body: VideoJobBody):
+    _gc_jobs()
+    if sum(1 for j in JOBS.values() if j["status"] in ("queued", "running")) >= 3:
+        err("busy", "Three videos are already being analysed. Try again in a minute.", 503)
+    prop = load_property()
+    if body.zone not in prop.zones:
+        err("bad_zone", f"Unknown zone {body.zone}", 422, ", ".join(prop.zones))
+    jid = uuid.uuid4().hex[:10]
+    folder = MEDIA / jid
+    folder.mkdir(parents=True)
+    frames = []
+    for i, f in enumerate(sorted(body.frames, key=lambda x: x.t_s)):
+        raw = f.image.split(",", 1)[1] if f.image.startswith("data:") else f.image
+        try:
+            jpeg = base64.b64decode(raw, validate=True)
+        except Exception:  # noqa: BLE001
+            shutil.rmtree(folder, ignore_errors=True)
+            err("bad_image", f"Frame {i + 1} is not valid base64 JPEG", 422)
+        if len(jpeg) > MAX_IMAGE_BYTES or jpeg[:2] != b"\xff\xd8":
+            shutil.rmtree(folder, ignore_errors=True)
+            err("bad_image", f"Frame {i + 1} must be a JPEG under {MAX_IMAGE_BYTES // 1000} KB", 422)
+        name = f"frame_{i + 1:04d}.jpg"
+        (folder / name).write_bytes(jpeg)
+        frames.append({"t_s": f.t_s, "file": name, "detections": f.detections})
+    JOBS[jid] = {"id": jid, "run_id": f"vid-{jid}", "status": "queued", "stage": "queued", "done": 0,
+                 "total": len(frames), "created": time.time(), "zone": body.zone, "title": body.name.strip() or "Uploaded video",
+                 "start_dt": video_agent.parse_start(body.start), "frames": frames}
+    VIDEO_WORKER.submit(_run_job, jid)
+    llm = get_chain().available and any(p.name == "gemini" for p in get_chain().providers)
+    return {"job_id": jid, "run_id": f"vid-{jid}", "frames": len(frames), "captions": llm}
+
+
+@app.get("/api/video/jobs/{jid}")
+def video_job(jid: str):
+    j = JOBS.get(jid)
+    if not j:
+        err("not_found", "Video job not found or expired", 404, "Upload the video again")
+    return {k: v for k, v in j.items() if k not in ("frames", "start_dt")}
+
+
+@app.get("/api/runs/{run_id}/bundle")
+def run_bundle(run_id: str):
+    if not run_id.startswith("vid-"):
+        err("not_found", "Bundles exist only for uploaded videos; saved runs are under /data/runs", 404)
+    p = MEDIA / run_id[4:] / "run.json"
+    if not p.exists():
+        err("not_found", "This uploaded video has expired or is still being analysed", 404, "Upload it again")
+    return JSONResponse(json.loads(p.read_text()))
+
+
+app.mount("/media", StaticFiles(directory=MEDIA), name="media")
 
 
 # ---------------- dashboard (optional single-service mode) ----------------

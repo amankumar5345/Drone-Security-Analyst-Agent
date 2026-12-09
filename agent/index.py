@@ -44,6 +44,8 @@ def bootstrap_live_db() -> sqlite3.Connection:
     live = Path(env("DB_LIVE_PATH", "/tmp/vigil-live.sqlite"))
     if seed.exists():
         live.parent.mkdir(parents=True, exist_ok=True)
+        for suffix in ("-wal", "-shm"):          # stale journals from a previous run would replay old data
+            Path(str(live) + suffix).unlink(missing_ok=True)
         shutil.copyfile(seed, live)
     return init_db(live)
 
@@ -68,10 +70,10 @@ def write_frame(conn, f: dict) -> None:
     for d in f.get("detections", []):
         conn.execute(
             "INSERT INTO detections (frame_id, run_id, obj_class, subtype, color, make, model, attributes, zone,"
-            " action, confidence, entity_id, source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " action, confidence, entity_id, source, bbox) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (f["frame_id"], f["run_id"], d["obj_class"], d.get("subtype"), d.get("color"), d.get("make"),
              d.get("model"), json.dumps(d.get("attributes", [])), d.get("zone"), d.get("action"),
-             d.get("confidence"), d.get("entity_id"), d.get("source")))
+             d.get("confidence"), d.get("entity_id"), d.get("source"), json.dumps(d["bbox"]) if d.get("bbox") else None))
 
 
 def write_event(conn, e: dict) -> None:
@@ -173,6 +175,7 @@ def query_frames(conn, run_id: str, from_ts: str | None = None, to_ts: str | Non
         qmarks = ",".join("?" * len(ids))
         for d in _rows(conn.execute(f"SELECT * FROM detections WHERE frame_id IN ({qmarks})", ids)):
             d["attributes"] = json.loads(d["attributes"] or "[]")
+            d["bbox"] = json.loads(d["bbox"]) if d.get("bbox") else None
             dets[d["frame_id"]].append(d)
     for r in rows:
         r["detections"] = dets[r["frame_id"]]

@@ -35,7 +35,8 @@ export default function ConsoleLayout() {
   const [runId, setRun] = useSelectedRun();
   const { run } = useRun(runId);
   const loc = useLocation();
-  const scenario = index?.scenarios.find((s) => s.id === runId);
+  const scenario = index?.scenarios.find((s) => s.id === runId)
+    || (run && { id: runId, title: run.scenario?.title || "Uploaded video", start: run.stats.start, end: run.stats.end, uploaded: true });
   const night = prefs.theme === "night" || (prefs.theme === "auto" && isNightRun(scenario));
   const openAlerts = run?.alerts.filter((a) => a.status !== "RESOLVED").length || 0;
   const q = `?run=${runId}`;
@@ -70,6 +71,7 @@ export default function ConsoleLayout() {
           <div className="mission">
             <label htmlFor="mission" className="small muted">Run</label>
             <select id="mission" value={runId} onChange={(e) => setRun(e.target.value)}>
+              {scenario?.uploaded && <option value={runId}>{scenario.title} (your upload)</option>}
               {index?.scenarios.map((s) => <option key={s.id} value={s.id}>{s.title}{s.split === "heldout" ? " (held-out test)" : ""}</option>)}
             </select>
           </div>

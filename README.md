@@ -36,6 +36,17 @@ With keys in `.env`: `python scripts/check_providers.py`, then `python scripts/b
 adds LLM perception, LLM-written explanations and the hybrid evaluation mode. Outputs are
 cached in `cache/*.jsonl`, so re-running costs no API calls.
 
+## Upload any video (in the deployed app)
+Console → Real video → drop a clip, choose the zone the camera watches and the clock time.
+- **In the browser:** frames are sampled (one every 1–10 s, up to 60), COCO-SSD detects people,
+  vehicles and animals (TensorFlow.js, model hosted in `web/public/models/coco-ssd`, Apache-2.0),
+  vehicle colour is estimated from the pixels and motion from box displacement. The video never
+  leaves the device; only small JPEG frames and detections are sent.
+- **On the server (`agent/video.py`):** with a Gemini key, up to 10 key frames are captioned
+  (paced for the free rate limit) and fused with the detections; then the normal tracker, rules,
+  alerts and index run. The upload becomes a run you can replay, search and ask about.
+  Uploads are kept for two hours on the free instance.
+
 ## Real video (offline, on your laptop)
 ```bash
 pip install -r requirements-offline.txt          # OpenCV, Ultralytics YOLO, transformers, Ollama client

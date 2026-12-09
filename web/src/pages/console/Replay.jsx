@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { api, useData, useRun, useSelectedRun } from "../../lib/data";
+import { api, isUploadRun, useData, useRun, useSelectedRun } from "../../lib/data";
 import { buildReplayIndex, stateAt } from "../../lib/replay";
 import { KIND_TEXT, SEV, hhmm, sevColor } from "../../lib/format";
 import PropertyPlan from "../../components/PropertyPlan";
 import { Timeline } from "./Overview";
-import { DetChips, ErrorNote, Sev, Skeleton, useToasts } from "../../components/ui";
+import { DetChips, ErrorNote, FrameImage, Sev, Skeleton, useToasts } from "../../components/ui";
 import { IconBack, IconPause, IconPlay } from "../../components/Icons";
 
 const PRESETS = [
@@ -181,6 +181,7 @@ export default function Replay() {
         <div style={{ display: "grid", gap: 18 }}>
           <AnimatePresence mode="wait">
             <motion.div key={f.frame_id} className="frame-card" initial={{ opacity: 0.4 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }}>
+              {f.image_url && <FrameImage src={f.image_url} dets={f.detections} alt={f.description} style={{ marginBottom: 12 }} />}
               <div className="clock">{hhmm(f.ts)}</div>
               <p className="desc">{f.description}</p>
               <DetChips dets={f.detections} />
@@ -202,10 +203,10 @@ export default function Replay() {
               </ul>
             )}
           </section>
-          <LivePanel runId={runId} onResult={(r) => {
+          {!isUploadRun(runId) && <LivePanel runId={runId} onResult={(r) => {
             setLive(r);
             for (const a of r.alerts) if (a.change !== "updated") push({ severity: a.severity, title: a.text, body: a.recommendation });
-          }} />
+          }} />}
         </div>
       </div>
       {toasts}

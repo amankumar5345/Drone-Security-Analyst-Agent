@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS frames (
 CREATE TABLE IF NOT EXISTS detections (
   det_id INTEGER PRIMARY KEY AUTOINCREMENT, frame_id TEXT NOT NULL REFERENCES frames(frame_id),
   run_id TEXT, obj_class TEXT, subtype TEXT, color TEXT, make TEXT, model TEXT, attributes TEXT,
-  zone TEXT, action TEXT, confidence REAL, entity_id TEXT, source TEXT
+  zone TEXT, action TEXT, confidence REAL, entity_id TEXT, source TEXT, bbox TEXT
 );
 CREATE TABLE IF NOT EXISTS entities (
   entity_id TEXT PRIMARY KEY, run_id TEXT, obj_class TEXT, label TEXT, signature_json TEXT,

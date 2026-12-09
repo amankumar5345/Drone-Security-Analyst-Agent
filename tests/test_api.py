@@ -16,6 +16,7 @@ def client(tmp_path_factory):
     if not (ROOT / "db" / "seed.sqlite").exists():
         subprocess.run([sys.executable, str(ROOT / "scripts" / "build.py")], check=True)
     os.environ["DB_LIVE_PATH"] = str(tmp_path_factory.mktemp("db") / "live.sqlite")
+    os.environ["MEDIA_DIR"] = str(tmp_path_factory.mktemp("media"))
     for k in ("GEMINI_API_KEY", "GROQ_API_KEY"):
         os.environ[k] = ""
     from fastapi.testclient import TestClient
@@ -73,4 +74,46 @@ def test_sandbox_injection_raises_alert(client):
 def test_bad_zone_rejected(client):
     s = client.post("/api/sandbox", json={"scenario_id": "01_normal_day"}).json()
     r = client.post(f"/api/sandbox/{s['session_id']}/frames", json={"description": "person", "zone": "moon"})
+    assert r.status_code == 422
+
+
+def _jpeg():
+    # smallest valid-looking JPEG header is enough for the server's checks
+    import base64
+    return "data:image/jpeg;base64," + base64.b64encode(b"\xff\xd8\xff\xe0" + b"0" * 200 + b"\xff\xd9").decode()
+
+
+def test_uploaded_video_becomes_a_searchable_run(client):
+    import time as _t
+    frames = []
+    for i in range(8):
+        dets = [{"class": "person", "score": 0.9, "bbox": [10, 10, 40, 90], "moving": i < 2}]
+        if i >= 3:
+            dets.append({"class": "car", "score": 0.8, "bbox": [100, 50, 200, 90], "color": "red", "moving": i == 3})
+        frames.append({"t_s": i * 30, "image": _jpeg(), "detections": dets})
+    r = client.post("/api/video/jobs", json={"name": "Test clip", "zone": "backyard", "start": "01:30", "frames": frames})
+    assert r.status_code == 200, r.text
+    job = r.json()
+    for _ in range(50):
+        s = client.get(f"/api/video/jobs/{job['job_id']}").json()
+        if s["status"] in ("done", "error"):
+            break
+        _t.sleep(0.1)
+    assert s["status"] == "done", s
+    b = client.get(f"/api/runs/{job['run_id']}/bundle").json()
+    assert len(b["frames"]) == 8 and b["frames"][0]["image_url"].startswith("/media/")
+    rules = {a["rule_id"] for a in b["alerts"]}
+    assert "SEC_RESTRICTED" in rules                      # person in the backyard at 01:30
+    people = [e for e in b["entities"] if e["obj_class"] == "person"]
+    assert len(people) == 1                               # one person tracked across all frames
+    q = client.get(f"/api/runs/{job['run_id']}/frames", params={"object": "red car"}).json()
+    assert q["total"] == 5
+    img = client.get(b["frames"][0]["image_url"])
+    assert img.status_code == 200
+
+
+def test_video_upload_rejects_non_jpeg(client):
+    import base64
+    bad = "data:image/png;base64," + base64.b64encode(b"\x89PNG....").decode()
+    r = client.post("/api/video/jobs", json={"zone": "driveway", "frames": [{"t_s": 0, "image": bad, "detections": []}]})
     assert r.status_code == 422
