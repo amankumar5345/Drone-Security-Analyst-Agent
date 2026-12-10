@@ -32,19 +32,40 @@ COCO_MAP = {"person": ("person", None), "car": ("vehicle", "car"), "truck": ("ve
             "dog": ("animal", "dog"), "cat": ("animal", "cat"), "cow": ("animal", "cow"), "horse": ("animal", "horse"),
             "bird": ("animal", "bird"), "suitcase": ("package", None),
             "backpack": (None, "backpack"), "handbag": (None, "bag"), "umbrella": (None, "umbrella")}
+# real footage (scene mode): every object type counts in its own right, not just people and vehicles
+SCENE_EXTRA = {"backpack": ("package", "backpack"), "handbag": ("package", "bag"), "suitcase": ("package", "suitcase"),
+               "airplane": ("vehicle", "aircraft"), "train": ("vehicle", "train"), "boat": ("vehicle", "boat"),
+               "sheep": ("animal", "sheep"), "elephant": ("animal", "elephant"), "bear": ("animal", "bear"),
+               "zebra": ("animal", "zebra"), "giraffe": ("animal", "giraffe")}
+WEAPONS = {"knife", "baseball bat", "scissors"}
+# fixtures and furniture: drawn live in the browser, but not tracked or logged by the agent
+SCENE_IGNORE = {"bench", "chair", "potted plant", "traffic light", "fire hydrant", "stop sign", "parking meter",
+                "tv", "dining table", "couch", "bed", "toilet", "sink", "refrigerator", "oven", "microwave", "clock",
+                "vase", "book", "laptop", "keyboard", "mouse", "remote", "cell phone", "toaster", "hair drier",
+                "toothbrush", "teddy bear", "kite", "frisbee", "sports ball", "wine glass", "cup", "fork", "spoon",
+                "bowl", "banana", "apple", "sandwich", "orange", "broccoli", "carrot", "hot dog", "pizza", "donut",
+                "cake", "bottle", "tie", "umbrella", "skis", "snowboard", "skateboard", "surfboard", "tennis racket",
+                "baseball glove"}
 CAPTION_PROMPT = ("You are a security drone camera. In ONE sentence (max 25 words) describe the people, vehicles "
                   "(colour, type, make if readable) and what they are doing. No speculation.")
 
 
-def map_coco(raw: list[dict], zone: str, min_score: float = 0.5) -> list[Detection]:
+def map_coco(raw: list[dict], zone: str, min_score: float = 0.5, objects: bool = False) -> list[Detection]:
     # boxes from the drone-trained detector carry source "yolo-visdrone" and a lower useful threshold
     """Browser detections {class, score, bbox, color?} -> Detections."""
     dets, extras = [], []
     for r in raw:
         name, score = r.get("class"), float(r.get("score", 0))
-        if score < min_score or name not in COCO_MAP:
+        if score < min_score:
             continue
-        cls, sub = COCO_MAP[name]
+        if objects and name in SCENE_IGNORE:
+            continue
+        if objects and (name in SCENE_EXTRA or name not in COCO_MAP):
+            cls, sub = SCENE_EXTRA.get(name, ("other", name))
+        elif name not in COCO_MAP:
+            continue
+        else:
+            cls, sub = COCO_MAP[name]
         if cls is None:
             extras.append(sub)
             continue

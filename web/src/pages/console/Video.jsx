@@ -7,6 +7,7 @@ import { detectYolo, loadYolo, yoloModes } from "../../lib/yoloDetector";
 import { estimateMotion } from "../../lib/motion";
 import { saveVideo } from "../../lib/videoStore";
 import AreaEditor from "../../components/AreaEditor";
+import LiveAnalyze from "./LiveAnalyze";
 import { sevColor } from "../../lib/format";
 import { DetChips, Empty, FrameImage, Sev } from "../../components/ui";
 
@@ -133,188 +134,17 @@ function Results({ runId }) {
 }
 
 export default function Video() {
-  const { index, health } = useData();
-  const [params, setParams] = useSearchParams();
-  const resultRun = isUploadRun(params.get("run")) ? params.get("run") : null;
-  const [file, setFile] = useState(null);
-  const [opts, setOpts] = useState({ start: nowHHMM(), interval: 1, max: 180, name: "", detector: "yolo-visdrone", detail: "fast" });
-  const [areas, setAreas] = useState([]);
-  useEffect(() => { setAreas([]); }, [file]);
-  const [modes, setModes] = useState(null);
-  useEffect(() => { yoloModes().then(setModes); }, []);
-  const [yoloReady, setYoloReady] = useState(null);
-  useEffect(() => { fetch("/models/yolo-visdrone/meta.json").then((r) => setYoloReady(r.ok)).catch(() => setYoloReady(false)); }, []);
-  useEffect(() => { if (yoloReady === false) setOpts((o) => ({ ...o, detector: "coco-ssd" })); }, [yoloReady]);
-  const [stage, setStage] = useState(null);
-  const [detail, setDetail] = useState({});
-  const [thumbs, setThumbs] = useState([]);
-  const [err, setErr] = useState(null);
-  const [drag, setDrag] = useState(false);
-  const cancel = useRef(false);
-  const online = health.state === "online";
-  const busy = stage && stage !== "done";
-
-  useEffect(() => () => { cancel.current = true; }, []);
-
-  const order = STAGES.map(([id]) => id);
-  const stateOf = (id) => (!stage ? "todo" : stage === "done" ? "done" : order.indexOf(id) < order.indexOf(stage) ? "done" : id === stage ? "active" : "todo");
-
-  async function run() {
-    if (!file) return;
-    if (!online) { setErr("The agent server is waking up. Wait for “Agent online” at the top, then try again."); return; }
-    setErr(null); setThumbs([]); setDetail({}); cancel.current = false;
-    let opened;
-    try {
-      setStage("read");
-      opened = await openVideo(file);
-      const times = planTimes(opened.duration, opts.interval, opts.max);
-      setDetail({ read: `${Math.round(opened.duration)} s of video, ${times.length} frames at one every ${opts.interval} s` });
-      const useYolo = opts.detector === "yolo-visdrone";
-      const status = (m) => setDetail((d) => ({ ...d, detect: m }));
-      const detectorP = useYolo ? loadYolo(status) : loadDetector(status);
-      const frames = [];
-      let prev = null, prevFull = null;
-      for (let k = 0; k < times.length; k++) {
-        if (cancel.current) return;
-        const { full, thumb, scale } = await grabFrame(opened.video, times[k]);
-        if (k === 0) setStage("detect");
-        const loaded = await detectorP;
-        const backend = loaded.backend;
-        const raw = useYolo ? await detectYolo(loaded, full, { mode: opts.detail }) : await loaded.model.detect(full, 20, 0.45);
-        // colour is read on the full frame; boxes are sent in the small copy's pixels
-        let dets = raw.map((d) => ({ class: d.class, score: Math.round(d.score * 100) / 100, bbox: d.bbox.map((v) => Math.round(v * scale)),
-          color: VEHICLES.has(d.class) ? vehicleColour(full, d.bbox) : undefined }));
-        // how the drone's own view moved since the last frame (pan, zoom, or a cut to a new view)
-        const camera = prevFull ? estimateMotion(prevFull, full, thumb.width) : null;
-        prevFull = full;
-        dets = markMotion(camera?.m ? null : prev, dets, thumb.width);
-        prev = dets;
-        const image = thumb.toDataURL("image/jpeg", 0.72);
-        frames.push({ t_s: times[k], image, detections: dets, camera });
-        setThumbs((t) => [...t, { image, dets }]);
-        setDetail((d) => ({ ...d, detect: `Frame ${k + 1} of ${times.length}: ${dets.length} objects, ${useYolo ? "drone-trained YOLOv8n" : "COCO-SSD"} on ${backend === "webgl" ? "your graphics card" : "your processor"}` }));
-      }
-      setStage("server");
-      const job = await api("/api/video/jobs", { method: "POST", timeout: 90000,
-        body: { name: opts.name || file.name.replace(/\.[^.]+$/, "") || "Uploaded video", start: opts.start, frames,
-          detector: opts.detector, interval_s: opts.interval, areas } });
-      saveVideo(job.run_id, file);     // kept in this browser so Replay can play the real clip
-      setDetail((d) => ({ ...d, server: `${job.frames} frames received`, captioning: job.captions ? undefined : "Skipped: no vision model key on the server" }));
-      for (;;) {
-        if (cancel.current) return;
-        await new Promise((r) => setTimeout(r, 1500));
-        const s = await api(`/api/video/jobs/${job.job_id}`);
-        if (s.status === "error") throw new Error(`The agent could not analyse the video: ${s.error}`);
-        if (s.stage === "captioning") { setStage("captioning"); setDetail((d) => ({ ...d, captioning: `Key frame ${s.done + 1} of ${s.total}, paced for the free rate limit` })); }
-        if (s.stage === "analysing") { setStage("analysing"); setDetail((d) => ({ ...d, analysing: `${s.done} of ${s.total} frames` })); }
-        if (s.status === "done") {
-          const bundle = await api(`/api/runs/${job.run_id}/bundle`);
-          cacheRun(bundle);
-          setStage("done");
-          const p = new URLSearchParams(params); p.set("run", job.run_id); setParams(p, { replace: true });
-          break;
-        }
-      }
-    } catch (e) {
-      setErr(e.message || String(e)); setStage(null);
-    } finally {
-      if (opened) URL.revokeObjectURL(opened.url);
-    }
-  }
-
   return (
     <div className="page">
       <div className="page-head">
         <div>
-          <h1 className="d-2">Real video</h1>
-          <p className="lede">Upload any drone, CCTV or phone clip. Your browser finds the people and vehicles and measures how the drone moved;
-            the agent then builds a map of the scene from the footage itself, follows every object, and writes logs and alerts about what happens in this video.</p>
+          <h1 className="d-2">Live video</h1>
+          <p className="lede">Analyse a drone clip, a camera or a shared screen as it plays. The detector draws a box on every object it knows,
+            the vision model describes anything else it sees, and the agent writes the log and raises alerts the moment something happens.</p>
         </div>
       </div>
-
-      {!busy && !resultRun && <SavedFootage />}
-      {!busy && (
-        <form data-tour="video" className="panel panel-pad" onSubmit={(e) => { e.preventDefault(); run(); }} style={{ display: "grid", gap: 18, marginBottom: 28 }}>
-          <label
-            onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
-            onDrop={(e) => { e.preventDefault(); setDrag(false); const f = e.dataTransfer.files?.[0]; if (f) setFile(f); }}
-            style={{ position: "relative", display: "grid", placeItems: "center", textAlign: "center", gap: 6, padding: "34px 18px", cursor: "pointer",
-              border: `1.5px dashed ${drag ? "var(--ink)" : "var(--line-strong)"}`, borderRadius: 6, background: drag ? "var(--paper-3)" : "transparent" }}>
-            <input type="file" accept="video/*" style={{ position: "absolute", opacity: 0, width: 1, height: 1 }}
-              onChange={(e) => setFile(e.target.files?.[0] || null)} />
-            <span className="d-4">{file ? file.name : "Drop a video here, or choose one"}</span>
-            <span className="small muted">{file ? `${(file.size / 1e6).toFixed(1)} MB. The video stays on your device; only small frames are sent.` : "MP4 or WebM, best under three minutes. Aerial, CCTV or phone footage all work."}</span>
-          </label>
-          {file && <AreaEditor file={file} areas={areas} setAreas={setAreas} />}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 12 }}>
-            <label className="field"><span>Clip starts at</span>
-              <input className="input" type="time" value={opts.start} onChange={(e) => setOpts({ ...opts, start: e.target.value })} />
-            </label>
-            <label className="field"><span>Take a frame every</span>
-              <select className="select" value={opts.interval} onChange={(e) => setOpts({ ...opts, interval: Number(e.target.value) })}>
-                {[1, 2, 3, 5, 10].map((v) => <option key={v} value={v}>{v} second{v > 1 ? "s" : ""}</option>)}
-              </select>
-            </label>
-            <label className="field"><span>Detector</span>
-              <select className="select" value={opts.detector} onChange={(e) => setOpts({ ...opts, detector: e.target.value })}>
-                <option value="yolo-visdrone" disabled={!yoloReady}>Drone-trained YOLOv8n (VisDrone){yoloReady === false ? ", not available" : ""}</option>
-                <option value="coco-ssd">COCO-SSD (general purpose)</option>
-              </select>
-            </label>
-            {opts.detector === "yolo-visdrone" && modes?.thorough && (
-              <label className="field"><span>Detail</span>
-                <select className="select" value={opts.detail} onChange={(e) => setOpts({ ...opts, detail: e.target.value })}>
-                  <option value="fast">Fast: finds {Math.round(modes.fast.recall * 100)}% of objects</option>
-                  <option value="thorough">Thorough: finds {Math.round(modes.thorough.recall * 100)}%, about 5x slower</option>
-                </select>
-              </label>
-            )}
-            <label className="field"><span>Name (optional)</span>
-              <input className="input" value={opts.name} maxLength={80} placeholder="Driveway, Tuesday night" onChange={(e) => setOpts({ ...opts, name: e.target.value })} />
-            </label>
-          </div>
-          <p className="small muted" style={{ margin: 0 }}>One frame a second gives smooth replay and reliable tracking; at most {opts.max} frames (three minutes) are analysed.
-            The start time matters only for after-hours alerts (22:00 to 05:00).</p>
-          <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-            <button className="btn" disabled={!file}>Analyse video</button>
-            {!online && <span className="small muted">{health.state === "waking" ? "The agent server is waking up; this takes about a minute." : "The agent server is not reachable right now."}</span>}
-          </div>
-          {err && <p role="alert" style={{ color: "var(--heat-high)", margin: 0 }}>{err}</p>}
-        </form>
-      )}
-
-      <AnimatePresence>
-        {busy && (
-          <motion.section initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="split" style={{ alignItems: "start", marginBottom: 28 }}>
-            <div>
-              <h2 className="d-3" style={{ marginTop: 0 }}>Analysing {file?.name}</h2>
-              <ol style={{ listStyle: "none", padding: 0, margin: 0 }}>
-                {STAGES.map(([id, label]) => <Stage key={id} label={label} state={stateOf(id)} detail={detail[id]} />)}
-              </ol>
-              <button className="btn small ghost" style={{ marginTop: 14 }} onClick={() => { cancel.current = true; setStage(null); }}>Stop</button>
-            </div>
-            <div className="contact" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 10 }}>
-              {thumbs.slice(-12).map((t, i) => (
-                <motion.div key={Math.max(0, thumbs.length - 12) + i} initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }}>
-                  <FrameImage src={t.image} dets={t.dets} />
-                </motion.div>
-              ))}
-            </div>
-          </motion.section>
-        )}
-      </AnimatePresence>
-
-      {resultRun && !busy && <Results runId={resultRun} />}
-
-      {!resultRun && !busy && (
-        <section className="sheet" style={{ marginTop: 8 }}>
-          <h2 className="d-4" style={{ margin: "0 0 6px" }}>Higher quality, offline</h2>
-          <p className="muted" style={{ marginTop: 0, maxWidth: "70ch" }}>The same pipeline can also run on a laptop with YOLOv8 and a local vision-language model; the results become a saved run.</p>
-          <pre className="code" style={{ maxWidth: 760 }}>{`pip install -r requirements-offline.txt
-python scripts/video_ingest.py --video data/video/clip.mp4 --zone driveway --vlm ollama --clip
-python scripts/build.py`}</pre>
-        </section>
-      )}
+      <LiveAnalyze />
+      <SavedFootage />
     </div>
   );
 }

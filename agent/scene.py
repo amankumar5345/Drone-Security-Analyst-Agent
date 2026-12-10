@@ -33,7 +33,7 @@ from agent.response import command_for
 from agent.rules import RuleHit
 from agent.schemas import Detection
 from agent.tracker import Tracker
-from agent.video import describe, map_coco
+from agent.video import WEAPONS, describe, map_coco
 
 AREA_KINDS = {"restricted": "Restricted", "no_parking": "No parking", "watch": "Watch"}
 ROWS = {-1: "above", 0: "top", 1: "middle", 2: "bottom", 3: "below"}
@@ -58,6 +58,7 @@ class Track:
     told: set = field(default_factory=set)        # behaviours already logged
     num: int = 0
     stopped_since: float | None = None
+    lying: list = field(default_factory=list)
 
     def size(self) -> float:
         return statistics.median(self.sizes) if self.sizes else 10.0
@@ -102,6 +103,9 @@ class SceneSession:
         self._num = {"person": 0, "vehicle": 0, "other": 0}
         self._motion_state = None
         self.first_ts = self.last_ts = None
+        self.person_aspects: list[float] = []
+        self.dark_since: float | None = None
+        self.vision_labels: set[str] = set()
 
     # ---------------------------------------------------------------- geometry
     def _update_camera(self, camera: dict | None) -> str | None:
@@ -185,7 +189,11 @@ class SceneSession:
             k = ent.obj_class if ent.obj_class in self._num else "other"
             self._num[k] += 1
             tr.num = self._num[k]
-        return f"{ent.label} #{tr.num}" if tr else ent.label
+        base = ent.label
+        sub = ent.sig.get("subtype")
+        if ent.obj_class in ("package", "other") and sub:           # name objects by what they are
+            base = str(sub).capitalize()
+        return f"{base} #{tr.num}" if tr else base
 
     def area_label(self, zid: str | None) -> str:
         z = self.prop.zones.get(zid or "", {})
@@ -212,7 +220,7 @@ class SceneSession:
 
     # ---------------------------------------------------------------- per frame
     def process(self, i: int, t_s: float, raw: list[dict], camera: dict | None, image_url: str | None,
-                caption: str | None = None) -> dict:
+                caption: str | None = None, quality: dict | None = None) -> dict:
         ts = self.start + timedelta(seconds=t_s)
         frame_id = f"{self.run_id}/F{i + 1:04d}"
         self.first_ts = self.first_ts or ts.isoformat()
@@ -235,7 +243,7 @@ class SceneSession:
             keep = set(Detection.model_fields) - {"entity_id"}
             dets = [Detection(**{k: v for k, v in d.items() if k in keep}) for d in raw]
         else:                                      # browser boxes {class, score, bbox, color}
-            dets = map_coco(raw, "scene", min_score=min_score)
+            dets = map_coco(raw, "scene", min_score=min_score, objects=True)
         grounds = []
         for d in dets:
             g = self.to_ground(d.bbox) if d.bbox else None
@@ -321,7 +329,7 @@ class SceneSession:
                 st = self._hit("V_WATCH_AREA", f"V_WATCH_AREA|{z}", ts, ent, z, frame_id, t_s)   # one alert per area, counting entries
                 changed[st[1].alert_id] = st
             if ent.obj_class == "person" and self.prop.in_window(ts, "after_hours"):
-                st = self._hit("V_AFTER_HOURS", f"V_AFTER_HOURS|{z}", ts, ent, z, frame_id, t_s)
+                st = self._hit("V_AFTER_HOURS", "V_AFTER_HOURS", ts, ent, z, frame_id, t_s)   # one alert, counting sightings
                 changed[st[1].alert_id] = st
         for z, n in people_by_zone.items():
             # only count an area once it is wholly in view: people revealed by the drone panning
@@ -336,13 +344,15 @@ class SceneSession:
                 st = self._hit("V_GATHERING", f"V_GATHERING|{z}", ts, None, z, frame_id, t_s, n=n, usual=round(usual))
                 changed[st[1].alert_id] = st
 
+        self._general_rules(obs, ts, t_s, frame_id, quality, changed, new_events)
+
         counts: dict[str, int] = {}
         for d in dets:
             if d.zone:
                 counts[d.zone] = counts.get(d.zone, 0) + 1
         frame = {"frame_id": frame_id, "run_id": self.run_id, "scenario_id": self.run_id, "seq": i + 1, "ts": ts.isoformat(),
                  "t_s": t_s, "telemetry": None, "zone": max(counts, key=counts.get) if counts else None, "description": caption or describe(dets), "caption": caption, "source": "video",
-                 "image_url": image_url, "perception": self.detector, "camera": camera,
+                 "image_url": image_url, "perception": self.detector, "camera": camera, "quality": quality,
                  "detections": [d.model_dump() for d in dets]}
         if self.conn is not None:
             index.write_frame(self.conn, frame)
@@ -350,6 +360,120 @@ class SceneSession:
                 index.write_alert(self.conn, a.model_dump())
         self.frames_out.append(frame)
         return {"frame": frame, "events": new_events, "alerts": [{**a.model_dump(), "change": s} for s, a in changed.values()]}
+
+    def _held(self, tr: Track, t_s: float, radius_sizes: float) -> float:
+        """Seconds the object has stayed within radius_sizes of where it is now."""
+        if not tr.points:
+            return 0.0
+        _, lx, ly, _, _ = tr.points[-1]
+        r = radius_sizes * max(tr.size(), 1.0)
+        since = t_s
+        for p in reversed(tr.points):
+            if ((p[1] - lx) ** 2 + (p[2] - ly) ** 2) ** 0.5 > r:
+                break
+            since = p[0]
+        return t_s - since
+
+    def _general_rules(self, obs, ts, t_s, frame_id, quality, changed, new_events) -> None:
+        """Alert logic that applies to any footage, from the tracks of this frame."""
+        p = self.p
+        people = [o for o in obs if o.entity.obj_class == "person"]
+        hit = lambda *a, **k: (lambda st: changed.__setitem__(st[1].alert_id, st))(self._hit(*a, **k))  # noqa: E731
+        # a person lying still, in footage where people normally look upright
+        for o in people:
+            b = o.det.bbox
+            if not b or b[3] <= 0:
+                continue
+            aspect = b[2] / b[3]
+            self.person_aspects.append(aspect)
+            if len(self.person_aspects) > 400:
+                self.person_aspects.pop(0)
+            tr = self.tracks[o.entity.entity_id]
+            tr.lying = (tr.lying + [(t_s, aspect)])[-30:]
+            usual = statistics.median(self.person_aspects) if len(self.person_aspects) >= 8 else None
+            lying_for = t_s - min((t for t, a in tr.lying if all(x >= 1.3 for tt, x in tr.lying if tt >= t)), default=t_s)
+            if usual is not None and usual <= 0.85 and aspect >= 1.3 and lying_for >= p["down_s"] and self._held(tr, t_s, 1.0) >= p["down_s"]:
+                hit("V_PERSON_DOWN", f"V_PERSON_DOWN|{o.entity.entity_id}", ts, o.entity, o.zone, frame_id, t_s, secs=int(lying_for))
+        # unattended bags: still for a while, nobody near
+        here = [(self.tracks[o.entity.entity_id].points[-1][1:3], self.tracks[o.entity.entity_id].size()) for o in people
+                if self.tracks[o.entity.entity_id].points]
+        for o in obs:
+            ent, tr = o.entity, self.tracks[o.entity.entity_id]
+            if ent.obj_class == "package" and tr.points:
+                held = self._held(tr, t_s, 1.0)
+                (x, y), s = tr.points[-1][1:3], max(tr.size(), 1.0)
+                alone = all(((x - px) ** 2 + (y - py) ** 2) ** 0.5 > 3 * max(s, ps) for (px, py), ps in here)
+                if held >= p["unattended_s"] and alone:
+                    hit("V_UNATTENDED", f"V_UNATTENDED|{ent.entity_id}", ts, ent, o.zone, frame_id, t_s, secs=int(held))
+            kind = (o.det.subtype or "").lower()
+            if ent.obj_class == "other" and kind in WEAPONS and len(tr.points) >= 2:
+                hit("V_WEAPON", f"V_WEAPON|{ent.entity_id}", ts, ent, o.zone, frame_id, t_s, kind=kind, frames=len(tr.points))
+            if ent.obj_class == "animal" and len(tr.points) >= 2:
+                st = self._hit("V_ANIMAL", f"V_ANIMAL|{kind or 'animal'}", ts, ent, o.zone, frame_id, t_s, kind=kind or "animal",
+                               frames=len(tr.points))
+                if st[0] == "new" and kind in ("bear", "elephant", "snake", "leopard", "tiger"):
+                    st[1].severity = "MEDIUM"
+                changed[st[1].alert_id] = st
+            if ent.obj_class == "vehicle" and len(tr.points) >= 3:
+                x0, y0 = tr.points[0][1:3]
+                moved = max(((q[1] - x0) ** 2 + (q[2] - y0) ** 2) ** 0.5 for q in tr.points) / max(tr.size(), 1.0)
+                held = self._held(tr, t_s, 1.0)
+                if moved >= 3 and held >= p["stopped_after_move_s"]:
+                    hit("V_VEHICLE_STOPPED", f"V_VEHICLE_STOPPED|{ent.entity_id}", ts, ent, o.zone, frame_id, t_s,
+                        secs=int(held), moved=int(moved))
+        # several people running in the same frame
+        runners = [o for o in people if "running" in self._behaviour(o.entity, self.tracks[o.entity.entity_id], t_s)]
+        if len(runners) >= p["scatter_min"]:
+            hit("V_SCATTER", "V_SCATTER", ts, None, runners[0].zone, frame_id, t_s, n=len(runners))
+        if len(people) >= p["crowd_limit"]:
+            hit("V_CROWD_SIZE", "V_CROWD_SIZE", ts, None, people[0].zone, frame_id, t_s, n=len(people), limit=p["crowd_limit"])
+        # visibility from the browser's measurement of the picture
+        if quality and quality.get("brightness") is not None:
+            dark = quality["brightness"] < p["dark"] or (quality.get("contrast") or 99) < 10
+            self.dark_since = (self.dark_since if self.dark_since is not None else t_s) if dark else None
+            if self.dark_since is not None and t_s - self.dark_since >= 3:
+                hit("V_LOW_VISIBILITY", "V_LOW_VISIBILITY", ts, None, None, frame_id, t_s, secs=int(t_s - self.dark_since),
+                    brightness=int(quality["brightness"]))
+
+    # ---------------------------------------------------------------- the vision model's view
+    def look(self, t_s: float, result: dict) -> dict:
+        """Take in what the vision-language model saw on the keyframe at t_s (see agent/vision.py)."""
+        from agent.vision import EVENT_TYPES
+        ts = self.start + timedelta(seconds=t_s)
+        k = max((i for i, f in enumerate(self.frames_out) if f["t_s"] <= t_s + 0.5), default=None)
+        frame_id = self.frames_out[k]["frame_id"] if k is not None else f"{self.run_id}/F0000"
+        if k is not None:
+            self.frames_out[k]["vision"] = result
+        new_events, changed = [], {}
+        if result.get("scene"):
+            new_events.append(self._event("SCENE", ts, frame_id, result["scene"], data={"model": result.get("model")}))
+        known = {"person", "people", "man", "woman", "car", "truck", "van", "bus", "vehicle", "motorcycle", "bicycle"}
+        novel = []
+        for o in result.get("objects", []):
+            lab = o["label"].lower()
+            if lab not in known and lab not in self.vision_labels:
+                self.vision_labels.add(lab)
+                novel.append(o["label"])
+        if novel:
+            new_events.append(self._event("SEEN", ts, frame_id, "The vision model also sees: " + ", ".join(novel[:8]) + ".",
+                                          data={"labels": novel}))
+        for e in result.get("events", []):
+            sev, what = EVENT_TYPES.get(e["type"], EVENT_TYPES["other"])
+            if e["confidence"] < self.p["vision_min_conf"]:
+                new_events.append(self._event("VISION", ts, frame_id,
+                                              f"Possibly {what} ({round(e['confidence'] * 100)}% sure): {e['description']}", data=e))
+                continue
+            st = self._hit("V_VISION", f"V_VISION|{e['type']}", ts, None, None, frame_id, t_s, what=what[0].upper() + what[1:],
+                           desc=e["description"].rstrip("."), conf=round(e["confidence"] * 100))
+            if st[0] == "new":
+                st[1].severity = sev
+                st[1].category = "safety" if e["type"] in ("fire", "smoke", "fall", "crash", "medical", "flood", "hazard") else "security"
+            changed[st[1].alert_id] = st
+            new_events.append(self._event("VISION", ts, frame_id, f"{what[0].upper() + what[1:]}: {e['description']}", data=e))
+        if self.conn is not None:
+            for _, a in changed.values():
+                index.write_alert(self.conn, a.model_dump())
+        return {"events": new_events, "alerts": [{**a.model_dump(), "change": s} for s, a in changed.values()]}
 
     def _behaviour(self, ent, tr: Track, t_s: float) -> dict:
         """Behaviour measured on the ground plane, in body lengths and seconds."""
@@ -409,7 +533,9 @@ class SceneSession:
         for e in ents:
             tr = self.tracks.get(e["entity_id"])
             if tr and tr.num:
-                e["label"] = f"{e['label']} #{tr.num}"
+                sub = (e.get("signature") or {}).get("subtype")
+                base = str(sub).capitalize() if e["obj_class"] in ("package", "other") and sub else e["label"]
+                e["label"] = f"{base} #{tr.num}"
         alerts = [a.model_dump() for a in self.alerts.alerts]
         dur = (self.frames_out[-1]["t_s"] - self.frames_out[0]["t_s"]) if self.frames_out else 0
         n_v = sum(1 for e in ents if e["obj_class"] == "vehicle")

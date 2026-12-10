@@ -15,7 +15,7 @@ const NAV = [
   ["visitors", "Visitors", IconVisitors],
   ["index", "Frame index", IconIndex],
   ["ask", "Ask", IconAsk],
-  ["video", "Real video", IconFilm],
+  ["video", "Live video", IconFilm],
   ["rules", "Rules", IconRules],
   ["evaluation", "Evaluation", IconChart],
   ["settings", "Settings", IconSettings],

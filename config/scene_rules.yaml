@@ -11,6 +11,13 @@ params:
   stopped_s: 20          # a vehicle stopped this long in a no-parking area
   crowd_min: 6           # people in one area at once...
   crowd_factor: 2.0      # ...and at least this many times the usual count for that area
+  down_s: 4              # a person lying still this long may have fallen
+  unattended_s: 20       # a bag left alone this long
+  stopped_after_move_s: 30
+  scatter_min: 3         # people running in the same frame
+  crowd_limit: 30        # people in view at once
+  dark: 35               # mean brightness (0-255) below this is too dark
+  vision_min_conf: 0.6   # vision-model events below this are logged, not alerted
 
 rules:
   - id: V_RESTRICTED
@@ -55,7 +62,7 @@ rules:
     category: security
     severity: MEDIUM
     obj_class: person
-    text: "{subject} at {area} after hours, {t}."
+    text: "People moving through the scene after hours, first {subject} at {area}, {t}."
     why: "{subject} is moving through the scene at {clock}, inside the after-hours window ({window})."
     recommendation: "Confirm whether anyone is expected at {zone} at this time."
   - id: V_WATCH_AREA
@@ -65,3 +72,70 @@ rules:
     text: "Activity in '{area}': {subject} entered, {t}."
     why: "You asked to be told when anything enters '{area}'. Later entries add to this alert instead of raising new ones."
     recommendation: "Review the frames of {zone}."
+  # ---- any video: behaviour and objects from the tracks
+  - id: V_PERSON_DOWN
+    category: safety
+    severity: HIGH
+    escalate: true
+    obj_class: person
+    text: "{subject} may have fallen at {area}, {t}."
+    why: "{subject} has looked like a person lying down, and not moved, for {secs} s; in this footage people normally appear upright."
+    recommendation: "Look closely at {zone} and check whether they need help."
+  - id: V_UNATTENDED
+    category: security
+    severity: MEDIUM
+    escalate: true
+    obj_class: package
+    text: "Unattended {subject} at {area} for {secs} s, {t}."
+    why: "{subject} has stayed in one place for {secs} seconds with nobody within a few metres of it."
+    recommendation: "Keep {zone} in view and find out who left it."
+  - id: V_WEAPON
+    category: security
+    severity: HIGH
+    obj_class: other
+    text: "Possible weapon ({kind}) at {area}, {t}."
+    why: "The detector has seen a {kind} in {frames} frames in a row. Detectors confuse tools with weapons, so check the frame."
+    recommendation: "Check the frame from {zone} before acting."
+  - id: V_ANIMAL
+    category: security
+    severity: LOW
+    obj_class: animal
+    text: "{subject} at {area}, {t}."
+    why: "An animal ({kind}) has been seen in {frames} frames."
+    recommendation: "Note where it goes; call animal control if it is wild or loose near people."
+  - id: V_VEHICLE_STOPPED
+    category: security
+    severity: LOW
+    obj_class: vehicle
+    text: "{subject} stopped at {area} after moving, for {secs} s, {t}."
+    why: "{subject} drove at least {moved} lengths earlier in the clip, then stayed put for {secs} seconds."
+    recommendation: "Check whether it has broken down, is blocking {zone}, or is waiting for someone."
+  - id: V_SCATTER
+    category: security
+    severity: HIGH
+    obj_class: person
+    text: "{n} people running at once around {area}, {t}."
+    why: "{n} people are moving at running pace in the same frame, which can mean panic or a chase."
+    recommendation: "Find what they are running from and widen the view over {zone}."
+  - id: V_CROWD_SIZE
+    category: security
+    severity: LOW
+    obj_class: person
+    text: "{n} people in view, {t}."
+    why: "More than {limit} people are in view at once."
+    recommendation: "Keep watching how the crowd moves."
+  - id: V_LOW_VISIBILITY
+    category: safety
+    severity: LOW
+    obj_class: other
+    text: "Poor visibility, {t}."
+    why: "The picture has been too dark or too flat for {secs} s (brightness {brightness}/255), so detections may be missed."
+    recommendation: "Turn on the drone's lights, lower its altitude or switch to thermal if it has one."
+  # ---- what the vision-language model reports seeing
+  - id: V_VISION
+    category: security
+    severity: MEDIUM
+    obj_class: other
+    text: "{what}: {desc} ({t})."
+    why: "The vision model reported {what} with {conf}% confidence: “{desc}”."
+    recommendation: "Check the frame and send the drone closer if it is confirmed."

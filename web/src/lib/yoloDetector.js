@@ -5,25 +5,32 @@
 const MAP = { pedestrian: "person", people: "person", bicycle: "bicycle", car: "car", van: "van", truck: "truck",
   tricycle: "tricycle", "awning-tricycle": "tricycle", bus: "bus", motor: "motorcycle" };
 
-let loading = null;
 
 export async function yoloModes() {
   try { return (await (await fetch("/models/yolo-visdrone/meta.json")).json()).modes || null; } catch { return null; }
 }
 
-export function loadYolo(onStatus) {
-  if (!loading) {
-    loading = (async () => {
-      onStatus?.("Loading the drone-trained detector (about 12 MB, kept by your browser after the first time)");
+const MODELS = {
+  "yolo-visdrone": { path: "/models/yolo-visdrone", label: "the drone-trained detector (about 12 MB" },
+  "yolo-coco": { path: "/models/yolo-coco", label: "the everyday-objects detector (about 13 MB" },
+};
+const loadingByKey = {};
+
+// key: "yolo-visdrone" (people and vehicles seen from above) or "yolo-coco" (80 everyday object types)
+export function loadYolo(onStatus, key = "yolo-visdrone") {
+  const m = MODELS[key] || MODELS["yolo-visdrone"];
+  if (!loadingByKey[key]) {
+    loadingByKey[key] = (async () => {
+      onStatus?.(`Loading ${m.label}, kept by your browser after the first time)`);
       const ort = await import("onnxruntime-web/wasm");
       ort.env.wasm.wasmPaths = "/ort/";
       ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
-      const meta = await (await fetch("/models/yolo-visdrone/meta.json")).json();
-      const session = await ort.InferenceSession.create("/models/yolo-visdrone/model.onnx", { executionProviders: ["wasm"] });
-      return { ort, session, meta, backend: "WebAssembly" };
-    })().catch((e) => { loading = null; throw e; });
+      const meta = await (await fetch(`${m.path}/meta.json`)).json();
+      const session = await ort.InferenceSession.create(`${m.path}/model.onnx`, { executionProviders: ["wasm"] });
+      return { ort, session, meta, key, backend: "WebAssembly" };
+    })().catch((e) => { delete loadingByKey[key]; throw e; });
   }
-  return loading;
+  return loadingByKey[key];
 }
 
 function iou(a, b) {

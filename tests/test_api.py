@@ -231,3 +231,33 @@ def test_upload_builds_its_own_scene(client):
     assert any("Gate" in e["log_text"] for e in b["events"])
     bad = client.post("/api/video/jobs", json={**body, "areas": [{"name": "X", "kind": "watch", "rect": [0, 0, 2, 1]}]})
     assert bad.status_code == 422
+
+
+def test_live_session_logs_and_alerts_as_frames_arrive(client, monkeypatch):
+    from agent import vision
+    s = client.post("/api/live/sessions", json={"name": "Gate", "source": "camera", "start": "14:00",
+                                                "areas": [{"name": "Gate", "kind": "restricted", "rect": [0, 0, 0.3, 0.5]}]}).json()
+    sid = s["session_id"]
+    got = []
+    for i in range(4):
+        r = client.post(f"/api/live/{sid}/frames", json={"t_s": i, "detections": [{"class": "person", "score": 0.8, "bbox": [40, 40, 8, 18]}],
+                                                         "image": _jpeg()}).json()
+        got += r["alerts"]
+    assert any(a["rule_id"] == "V_RESTRICTED" for a in got)                       # raised while the video plays
+    # the vision model, stubbed: its events become alerts in the same session
+    monkeypatch.setattr(vision, "available", lambda: True)
+    monkeypatch.setattr(vision, "look", lambda img, ctx="": {"scene": "A gate.", "objects": [], "model": "stub",
+                                                                 "events": [{"type": "fire", "description": "flames by the gate", "confidence": 0.9, "box": None}]})
+    r = client.post(f"/api/live/{sid}/look", json={"t_s": 3, "image": _jpeg()})
+    assert r.status_code == 200 and r.json()["alerts"][0]["severity"] == "CRITICAL"
+    done = client.post(f"/api/live/{sid}/finish").json()
+    b = client.get(f"/api/runs/{done['run_id']}/bundle").json()
+    assert b["scene"] and len(b["frames"]) == 4 and any(a["rule_id"] == "V_VISION" for a in b["alerts"])
+    assert client.post(f"/api/live/{sid}/frames", json={"t_s": 9}).status_code == 404
+
+
+def test_live_look_without_a_vision_model_says_so(client):
+    sid = client.post("/api/live/sessions", json={"source": "file"}).json()["session_id"]
+    r = client.post(f"/api/live/{sid}/look", json={"t_s": 0, "image": _jpeg()})
+    assert r.status_code == 503 and "Gemini" in r.json()["error"]["message"]
+    client.post(f"/api/live/{sid}/finish")

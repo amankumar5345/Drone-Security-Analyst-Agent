@@ -22,6 +22,7 @@ def client(tmp_path_factory):
     os.environ["STREAM_RATE_LIMIT"] = "100/minute"
     os.environ["UPLOAD_RATE_LIMIT"] = "100/minute"
     os.environ["RULE_TEST_RATE_LIMIT"] = "100/minute"
+    os.environ["LIVE_RATE_LIMIT"] = "100/minute"
     from fastapi.testclient import TestClient
 
     from api.main import app

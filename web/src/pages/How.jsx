@@ -15,8 +15,8 @@ const NODES = [
   { id: "sim", x: 20, y: 46, w: 186, h: 64, t: "Simulated patrols", s: ["text frames + telemetry", "14 scenarios, YAML"], g: "src",
     what: "Each scenario is a timed list of frames: what the drone saw, written as text, plus its zone, altitude, battery and state. Thirteen carry hand-written ground truth (which alerts must fire, how many visits each vehicle made), so the agent can be scored.",
     files: ["scenarios/*.yaml", "config/property.yaml"] },
-  { id: "video", x: 20, y: 136, w: 186, h: 64, t: "Your video", s: ["detected in your browser", "YOLOv8n, VisDrone-trained"], g: "src",
-    what: "The browser samples one frame a second, runs the drone-trained detector at full resolution and measures how the drone moved between frames. On the server, real footage takes its own path (scene mode): the frames are stitched into a map of the ground the drone covered, areas come from what you drew on the first frame or a ground grid, and behaviour rules (loitering, running, stopping in a no-parking area, gatherings) replace the house rules. Logs and alerts describe that video, in video time.",
+  { id: "video", x: 20, y: 136, w: 186, h: 64, t: "Live video", s: ["file, camera or screen", "detected as it plays"], g: "src",
+    what: "A video file, a camera or a shared screen is analysed as it plays: the browser draws a box on every object the detectors know (drone-trained YOLOv8n plus the 80-class model), sends the agent a frame a second, and every few seconds asks a free vision-language model (Gemini, then Groq) to describe the scene and report anything from fire to a fall. Logs and alerts appear the moment they happen. On the server, real footage takes its own path (scene mode): the frames are stitched into a map of the ground the drone covered, areas come from what you drew on the first frame or a ground grid, and behaviour rules (loitering, running, stopping in a no-parking area, gatherings) replace the house rules. Logs and alerts describe that video, in video time.",
     files: ["web/src/lib/motion.js", "web/src/lib/yoloDetector.js", "agent/scene.py", "config/scene_rules.yaml"] },
   { id: "live", x: 20, y: 226, w: 186, h: 64, t: "Live on the server", s: ["streamed frame by frame", "or typed in by you"], g: "src",
     what: "Replay can stream any scenario through a fresh agent on the server, one frame at a time, over server-sent events. The live panel lets you type a new frame (“person climbing the fence”) into a running session.",
@@ -179,7 +179,7 @@ const STEPS = [
 
 const FLOWS = [
   ["Saved runs", "What the console shows by default, ready instantly.", ["Scenario YAML", "build.py runs the agent", "Seed database, run files, metrics", "Console replays them"]],
-  ["Your video", "Real video gets its own map, areas, logs and alerts.", ["Draw areas on the first frame", "Browser: detector + drone motion, 1 frame a second", "Scene engine: mosaic map, tracks, behaviour rules", "Replay plays your clip with the agent's boxes"]],
+  ["Live video", "A clip, camera or screen, analysed as it plays.", ["Detectors box every object, every frame", "A frame a second to the agent: logs and alerts", "A keyframe every few seconds to the vision model", "Stop: saved as a run with its map"]],
   ["Live on the server", "The agent working in real time.", ["Replay: Live on the server", "GET /api/stream", "One frame processed per tick", "Server-sent event updates map, log, alerts"]],
   ["Questions", "Follow-up questions about any run.", ["Ask", "Gemini or Groq picks tools", "Search frames, alerts, visitors, unusual", "Answer with cited frames; no key → rule-based router"]],
 ];

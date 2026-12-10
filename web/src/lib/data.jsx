@@ -17,8 +17,9 @@ async function getJSON(url, opts = {}) {
   const res = await fetch(url, opts);
   if (!res.ok) {
     let msg = `${res.status}`;
-    try { const j = await res.json(); msg = j.error?.message || msg; } catch { /* not json */ }
-    const e = new Error(msg); e.status = res.status; throw e;
+    let retry;
+    try { const j = await res.json(); msg = j.error?.message || msg; retry = j.error?.retry_in; } catch { /* not json */ }
+    const e = new Error(msg); e.status = res.status; e.retry_in = retry; throw e;
   }
   return res.json();
 }

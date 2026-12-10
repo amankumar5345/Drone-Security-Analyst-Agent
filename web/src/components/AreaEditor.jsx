@@ -7,11 +7,13 @@ import { grabFrame, openVideo } from "../lib/videoAnalyze";
 export const KINDS = { restricted: "Restricted", no_parking: "No parking", watch: "Watch" };
 const KIND_COLOR = { restricted: "var(--heat-high)", no_parking: "var(--heat-medium)", watch: "var(--clear)" };
 
-export default function AreaEditor({ file, areas, setAreas }) {
-  const [img, setImg] = useState(null);
+export default function AreaEditor({ file, image, areas, setAreas }) {
+  const [img, setImg] = useState(image || null);
   const [draft, setDraft] = useState(null);
   const box = useRef(null);
+  useEffect(() => { if (image) setImg(image); }, [image]);
   useEffect(() => {
+    if (!file) return undefined;
     let alive = true, opened;
     setImg(null);
     (async () => {

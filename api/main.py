@@ -85,12 +85,17 @@ def _run_exists(run_id: str) -> None:
 
 # ---------------- read API ----------------
 
+def _vision_on() -> bool:
+    from agent import vision
+    return vision.available()
+
+
 @app.get("/health")
 def health():
     n = DB.execute("SELECT count(*) FROM frames").fetchone()[0]
     return {"status": "ok", "uptime_s": int(time.time() - BOOTED), "frames_indexed": n,
             "runs": DB.execute("SELECT count(*) FROM runs").fetchone()[0], "sandboxes": len(SANDBOXES), "streams": sum(1 for x in STREAMS.values() if x["active"]),
-            "video_jobs": len(JOBS), "phone_alerts": notify.enabled(),
+            "video_jobs": len(JOBS), "phone_alerts": notify.enabled(), "vision": _vision_on(), "live_sessions": len(LIVE),
             "meaning_search": "embeddings" if env("GEMINI_EMBED_MODEL") and get_chain().available else "concepts",
             "llm": {"enabled": get_chain().available, "providers": get_chain().status()}}
 
@@ -481,6 +486,161 @@ def disable_rule(rule_id: str):
         if not custom_rules.disable(DB, rule_id):
             err("not_found", "No such rule switched on", 404)
     return {"ok": True}
+
+
+def _decode_image(data: str) -> bytes:
+    """A data-URL or base64 JPEG from the browser, checked."""
+    raw = data.split(",", 1)[1] if data.startswith("data:") else data
+    try:
+        jpeg = base64.b64decode(raw, validate=True)
+    except Exception:  # noqa: BLE001
+        err("bad_image", "The frame is not valid base64 JPEG", 422)
+    if len(jpeg) > MAX_IMAGE_BYTES or jpeg[:2] != b"\xff\xd8":
+        err("bad_image", f"Frames must be JPEGs under {MAX_IMAGE_BYTES // 1000} KB", 422)
+    return jpeg
+
+
+# ---------------- live analysis of a playing video, camera or screen ----------------
+# The browser plays the source and runs the detector on it; about once a second it sends the
+# frame's boxes (and a small JPEG) here, and every few seconds a keyframe for the vision model.
+# The agent answers with new log lines and alerts straight away. Stopping saves the session as a
+# run, so every console view works on it afterwards.
+
+LIVE: dict[str, dict] = {}
+LIVE_MAX = int(env("LIVE_SESSIONS_MAX", "4") or 4)
+LIVE_IDLE_S = 600
+
+
+class LiveStart(BaseModel):
+    name: str = Field("Live video", max_length=120)
+    source: str = Field("file", pattern="^(file|camera|screen)$")
+    detector: str = Field("yolo-coco", pattern="^(yolo-coco|yolo-visdrone|coco-ssd)$")
+    start: str | None = Field(None, pattern=r"^\d{1,2}:\d{2}$")
+    width: int = Field(512, ge=64, le=1024)
+    height: int = Field(288, ge=64, le=1024)
+    areas: list[SceneArea] = Field(default_factory=list, max_length=12)
+
+
+class LiveFrame(BaseModel):
+    t_s: float = Field(ge=0, le=6 * 3600)
+    detections: list[dict] = Field(default_factory=list, max_length=300)
+    camera: dict | None = None
+    quality: dict | None = None
+    image: str | None = Field(None, max_length=400_000)
+
+
+class LiveLook(BaseModel):
+    t_s: float = Field(ge=0, le=6 * 3600)
+    image: str = Field(min_length=100, max_length=1_200_000)
+
+
+def _gc_live() -> None:
+    now = time.time()
+    for sid, st in list(LIVE.items()):
+        if now - st["touched"] > LIVE_IDLE_S:
+            try:
+                _finish_live(sid)
+            except Exception:  # noqa: BLE001
+                LIVE.pop(sid, None)
+
+
+def _live(sid: str) -> dict:
+    st = LIVE.get(sid)
+    if not st:
+        err("not_found", "This live session has ended. Start a new one.", 404)
+    st["touched"] = time.time()
+    return st
+
+
+def _finish_live(sid: str) -> dict:
+    st = LIVE.pop(sid)
+    s = st["session"]
+    if not s.frames_out:
+        return {"run_id": None, "frames": 0}
+    b = s.finish()
+    b["scenario"]["blurb"] = f"Analysed live from {st['source']} in the browser."
+    b["summaries"] = index.get_summaries(DB, s.run_id)
+    DB.commit()
+    (MEDIA / st["jid"] / "run.json").write_text(json.dumps(b, default=str))
+    return {"run_id": s.run_id, "frames": len(b["frames"]), "one_sentence": b["one_sentence"]}
+
+
+@app.post("/api/live/sessions")
+@limiter.limit(env("LIVE_RATE_LIMIT", "6/minute"))
+def live_start(request: Request, body: LiveStart):
+    from agent import vision
+    from agent.scene import SceneSession
+    for a in body.areas:
+        x, y, w, h = a.rect
+        if not (0 <= x <= 1 and 0 <= y <= 1 and 0 < w <= 1 and 0 < h <= 1):
+            err("bad_area", f"Area '{a.name}' must be given as fractions of the frame", 422)
+    with LOCK:
+        _gc_live()
+        if len(LIVE) >= LIVE_MAX:
+            err("busy", "Too many live sessions on this free server right now. Try again in a few minutes.", 503)
+        jid = uuid.uuid4().hex[:10]
+        (MEDIA / jid).mkdir(parents=True, exist_ok=True)
+        start = video_agent.parse_start(body.start)
+        s = SceneSession(f"vid-{jid}", body.name, body.width, body.height, start, conn=DB,
+                         areas=[a.model_dump() for a in body.areas], interval_s=1.0, detector=body.detector)
+        LIVE[jid] = {"session": s, "jid": jid, "source": body.source, "n": 0, "touched": time.time(), "last_look": 0.0}
+    return {"session_id": jid, "run_id": s.run_id, "vision": vision.available(), "vision_per_minute": vision.per_minute()}
+
+
+@app.post("/api/live/{sid}/frames")
+@limiter.limit(env("LIVE_FRAME_RATE_LIMIT", "240/minute"))
+def live_frame(request: Request, sid: str, body: LiveFrame):
+    with LOCK:
+        st = _live(sid)
+        s = st["session"]
+        if s.frames_out and body.t_s <= s.frames_out[-1]["t_s"]:
+            return {"events": [], "alerts": [], "skipped": True}          # out of order or repeated
+        url = None
+        if body.image and st["n"] < MAX_FRAMES * 10:
+            raw = _decode_image(body.image)
+            name = f"f{st['n']:05d}.jpg"
+            (MEDIA / sid / name).write_bytes(raw)
+            url = f"/media/{sid}/{name}"
+        out = s.process(st["n"], body.t_s, [dict(d) for d in body.detections], body.camera, url, quality=body.quality)
+        st["n"] += 1
+        DB.commit()
+    for a in out["alerts"]:
+        if a.get("change") == "new":
+            notify.alert(a, "live video")
+    return {"events": out["events"], "alerts": out["alerts"], "frame_id": out["frame"]["frame_id"]}
+
+
+@app.post("/api/live/{sid}/look")
+@limiter.limit(env("LIVE_LOOK_RATE_LIMIT", "20/minute"))
+def live_look(request: Request, sid: str, body: LiveLook):
+    from agent import vision
+    with LOCK:
+        _live(sid)
+    if not vision.available():
+        err("no_vision", "No vision model is configured on this server. Add a free Gemini or Groq key to enable it.", 503)
+    wait = vision.take_slot()
+    if wait:
+        return JSONResponse({"error": {"code": "vision_busy", "message": "Vision model quota for this minute is used up.",
+                                       "retry_in": wait}}, status_code=429)
+    try:
+        seen = vision.look(body.image, f"Frame at {int(body.t_s // 60)}:{int(body.t_s % 60):02d} of a drone video.")
+    except Exception as e:  # noqa: BLE001
+        err("vision_failed", str(e)[:200], 502)
+    with LOCK:
+        st = _live(sid)
+        out = st["session"].look(body.t_s, seen)
+        DB.commit()
+    for a in out["alerts"]:
+        if a.get("change") == "new":
+            notify.alert(a, "live video")
+    return {"seen": seen, "events": out["events"], "alerts": out["alerts"]}
+
+
+@app.post("/api/live/{sid}/finish")
+def live_finish(sid: str):
+    with LOCK:
+        _live(sid)
+        return _finish_live(sid)
 
 
 # ---------------- uploaded video ----------------

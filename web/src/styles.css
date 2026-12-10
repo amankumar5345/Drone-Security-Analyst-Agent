@@ -722,3 +722,15 @@ canvas.scene-boxes { position: absolute; inset: 0; width: 100%; height: 100%; po
 .scene-still { position: absolute; inset: 0; }
 .scene-still > div { height: 100%; }
 .scene-still img { height: 100%; object-fit: fill; }
+
+/* live analysis */
+.source-pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.source-pick button { display: grid; gap: 3px; text-align: left; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--paper); cursor: pointer; }
+.source-pick button:hover { background: var(--paper-3); }
+.source-pick button.on { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); background: var(--paper-2); }
+.live-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); gap: 22px; align-items: start; margin-bottom: 28px; }
+.live-media video { object-fit: fill; }
+.live-side { max-height: 78vh; overflow-y: auto; padding-right: 4px; }
+.live-log { max-height: 46vh; overflow-y: auto; }
+.vision-card { margin-top: 14px; padding: 12px 14px; border-left: 3px solid var(--clear); background: var(--paper-2); border-radius: 3px; }
+@media (max-width: 980px) { .live-grid { grid-template-columns: 1fr; } .live-side { max-height: none; } }

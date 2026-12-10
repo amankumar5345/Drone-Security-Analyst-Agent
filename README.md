@@ -254,6 +254,40 @@ Console → **Rules** (`agent/custom_rules.py`, `/api/rules/*`).
 - **Switch it on:** your rules apply to new live runs and streams, like owner feedback; saved runs and the
   published evaluation never change.
 
+## Live video: analyse a clip, camera or screen as it plays
+Console → **Live video**. Choose a video file, a camera (webcam, phone, capture card) or a shared
+screen or window (e.g. the drone controller mirrored to the computer, or a live stream in another tab),
+optionally draw areas on a still, and start. Nothing is uploaded up front.
+
+- **Fast eyes, in the browser:** every frame the detector draws a labelled box on each object it knows.
+  "Both" (default) runs the VisDrone-trained YOLOv8n for people and vehicles seen from above plus the
+  standard YOLOv8n for 80 everyday object types (animals, bags, knives, bicycles…). Files are read from a
+  hidden copy playing just ahead, so boxes sit on their objects; live sources trail by one detector pass.
+- **The agent, on the server, live:** about once a second the boxes, a small frame, the drone's estimated
+  motion and the picture's brightness go to `POST /api/live/{id}/frames`; the scene engine answers with log
+  lines and alerts, which appear the moment the video reaches them.
+- **A brain that understands what it sees:** every few seconds a keyframe goes to a free vision-language
+  model (`agent/vision.py`: Gemini, then Groq). It describes the scene, names any object with a box, and
+  reports events from a fixed list (fire, smoke, weapon, fight, fall, crash, medical, flood, climbing,
+  trespass, vandalism, theft, suspicious object, crowd panic, hazard, wildlife). Its answer is cleaned to a
+  strict contract; events under 60% confidence are logged, not alerted. A shared cap
+  (`VISION_PER_MINUTE`, default 10) keeps the free quota safe. Without a key everything else still works.
+- **Alert logic for any video** (`config/scene_rules.yaml`):
+
+| Kind | Rules |
+|---|---|
+| People | loitering, running, several people running at once (scatter or chase), a person lying still where people normally appear upright (possible fall), gatherings, very large crowds, movement after hours |
+| Objects and vehicles | bag or suitcase left with nobody near, knife or bat seen in consecutive frames, animals (wild ones raised higher), a vehicle that stopped after driving |
+| Your areas | person in a restricted area, vehicle stopped in a no-parking area, anything entering a watch area |
+| The footage | poor visibility (too dark or flat for 3 s) |
+| Vision model | any of the event types above, with its own severity |
+
+- **Stop and save:** the session becomes a run (`POST /api/live/{id}/finish`), so Replay (with the
+  stitched map), Overview, Alerts, the frame index and Ask all work on it; a file is kept in the browser
+  for replay with live tracing.
+
+Detector weights: YOLOv8n by Ultralytics (AGPL-3.0), standard COCO weights and our VisDrone fine-tune.
+
 ## Real footage: scene mode (uploads and saved real runs)
 Scenarios describe a known house. Real video does not, so real footage runs through a separate engine,
 `agent/scene.py`, that builds everything from the clip itself. The scenarios are untouched.

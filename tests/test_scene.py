@@ -72,3 +72,43 @@ def test_no_alerts_on_quiet_traffic_in_daytime():
         s.process(i, float(i), [car(20 + 20 * i, 100), car(480 - 18 * i, 160, "red")], None, None)
     b = s.finish()
     assert b["alerts"] == [] and "nothing needed an alert" in b["one_sentence"]
+
+
+def test_general_logic_covers_falls_bags_animals_and_vision_events():
+    s = SceneSession("g", "general", 512, 288, T0)
+    for i in range(30):
+        raw = [person(20 + 12 * k, 40) for k in range(3)]                                   # people look upright here
+        raw += [{"class": "person", "score": .8, "bbox": [200, 150, 20, 9]}] if i >= 5 else []   # someone lying still
+        raw += [{"class": "suitcase", "score": .7, "bbox": [400, 60, 10, 10]}]               # left alone
+        raw += [{"class": "dog", "score": .8, "bbox": [300 + 4 * i, 220, 12, 8]}]
+        raw += [{"class": "bench", "score": .9, "bbox": [10, 200, 30, 10]}]                  # furniture is ignored
+        s.process(i, float(i), raw, None, None, quality={"brightness": 120, "contrast": 40})
+    s.look(20.0, {"scene": "A car park.", "objects": [{"label": "ladder", "box": None}],
+                  "events": [{"type": "smoke", "description": "grey smoke rising", "confidence": 0.8, "box": None},
+                             {"type": "fight", "description": "two people pushing", "confidence": 0.3, "box": None}]})
+    b = s.finish()
+    rules = {a["rule_id"]: a for a in b["alerts"]}
+    assert {"V_PERSON_DOWN", "V_UNATTENDED", "V_ANIMAL", "V_VISION"} <= set(rules)
+    assert rules["V_VISION"]["severity"] == "HIGH" and "smoke" in rules["V_VISION"]["text"].lower()
+    assert "Suitcase" in rules["V_UNATTENDED"]["text"]
+    assert not any("fight" in a["text"].lower() for a in b["alerts"])           # 30% sure: logged, not alerted
+    assert any(e["kind"] == "VISION" and "fight" in e["log_text"] for e in b["events"])
+    assert not any("Bench" in e["label"] for e in b["entities"])
+
+
+def test_poor_visibility_is_flagged():
+    s = SceneSession("v", "night", 512, 288, T0)
+    for i in range(6):
+        s.process(i, float(i), [], None, None, quality={"brightness": 12, "contrast": 4})
+    assert any(a["rule_id"] == "V_LOW_VISIBILITY" for a in s.finish()["alerts"])
+
+
+def test_vision_output_is_cleaned_to_the_contract():
+    from agent.vision import clean
+    out = clean({"scene": "x" * 500, "objects": [{"label": "ladder", "box": [100, 200, 400, 300]}, {"nolabel": 1}],
+                 "events": [{"type": "Fire", "description": "flames", "confidence": "0.9", "box": [0, 0, 1000, 1000]},
+                            {"type": "alien invasion", "confidence": 2}]})
+    assert len(out["scene"]) == 240 and len(out["objects"]) == 1
+    assert out["objects"][0]["box"] == [0.2, 0.1, 0.1, 0.3]                         # x, y, w, h fractions
+    assert out["events"][0]["type"] == "fire" and out["events"][0]["confidence"] == 0.9
+    assert out["events"][1]["type"] == "other" and out["events"][1]["confidence"] == 1.0
