@@ -185,7 +185,7 @@ const FLOWS = [
   ["Saved runs", "What the console shows by default, ready instantly.", ["Scenario YAML", "build.py runs the agent", "Seed database, run files, metrics", "Console replays them"]],
   ["Live video", "A clip, camera or screen, analysed as it plays.", ["Detectors box every object, every frame", "A frame a second to the agent: logs and alerts", "A keyframe every few seconds to the vision model", "Stop: saved as a run; replay it recorded or live"]],
   ["Live on the server", "The agent working in real time.", ["Replay: Live on the server", "GET /api/stream", "One frame processed per tick", "Server-sent event updates map, log, alerts"]],
-  ["Questions", "Follow-up questions about any run.", ["Ask", "Gemini or Groq picks tools", "Search frames, alerts, visitors, unusual", "Answer with cited frames; no key → rule-based router"]],
+  ["Questions", "About any run, or about Vigil itself.", ["Ask", "Gemini or Groq picks tools", "Search frames, alerts, visitors, or the built-in guide", "Answer with cited frames or guide sections; no key → rule-based router"]],
 ];
 
 const STACK = [

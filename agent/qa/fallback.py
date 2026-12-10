@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 
+from agent.qa import guide
 from agent.qa.tools import call_tool
 
 OBJ_WORDS = r"(trucks?|cars?|vans?|vehicles?|people|persons?|person|man|men|bikes?|scooters?|motorbikes?|dogs?|animals?|packages?|parcels?|smoke|fire|f150|innova|swift|hoodie)"
@@ -30,6 +31,12 @@ def _times(q: str) -> tuple[str | None, str | None]:
 def answer(conn, run_id: str, question: str) -> dict:
     q = question.lower().strip()
     cites: list[str] = []
+
+    # a question about Vigil itself (how to use it, its models, the website): answer from the guide
+    if guide.is_app_question(q):
+        g = guide.answer(q)
+        if g:
+            return g
 
     has_scope = bool(re.search(r"\b(gate|garage|driveway|backyard|shed|fence|door|parking|\d{1,2}:\d{2}|midnight)\b", q))
     if re.search(r"\b(summar|what happened|overview|recap)", q) and not has_scope:
@@ -146,5 +153,9 @@ def answer(conn, run_id: str, question: str) -> dict:
             lines = [f"{x['time']}  {x['description']}" for x in res["frames"][:8]]
             return {"answer": "Frames mentioning that:\n" + "\n".join(lines),
                     "citations": [x["frame_id"] for x in res["frames"][:8]], "tools": ["search_frames"]}
-    return {"answer": "I can answer questions about objects, vehicles, people, times, zones and alerts in this run. "
-                      "try “What objects were in the video?” or “Show all truck events”.", "citations": [], "tools": []}
+    g = guide.answer(q)
+    if g and guide.search(q, 1)[0]["score"] >= 6:
+        return g
+    return {"answer": "I can answer questions about this run (what was seen, how many, when, where, which alerts) and about "
+                      "Vigil itself (how to use a page, how the models and rules work, settings, limits). Try “How many vehicles "
+                      "were seen?”, “What objects were in the video?” or “How do I analyse a drone video?”.", "citations": [], "tools": []}

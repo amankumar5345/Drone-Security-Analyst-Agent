@@ -30,6 +30,10 @@ TOOL_SPECS = [
         "description": "Sightings the learned routine says are rare for that zone and hour (context, not alerts).",
         "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
+        "name": "search_guide",
+        "description": "Search Vigil's own guide: how to use the app and each page, how the agent, rules, models (detectors, watch list, vision model, LLMs) and the website work, settings, privacy, limits and troubleshooting. Use it for any question about Vigil itself rather than about this run.",
+        "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}},
+    {"type": "function", "function": {
         "name": "get_summary",
         "description": "Get the run summaries: one sentence, the paragraph and rolling window summaries.",
         "parameters": {"type": "object", "properties": {}}}},
@@ -44,6 +48,9 @@ def _slim_frame(f: dict) -> dict:
 
 def call_tool(conn, run_id: str, name: str, args: dict) -> dict:
     args = {k: v for k, v in (args or {}).items() if v not in (None, "")}
+    if name == "search_guide":
+        from agent.qa import guide
+        return {"sections": [{"title": h["title"], "text": h["text"]} for h in guide.search(args.get("query", ""), 3)]}
     if name == "search_frames":
         res = index.query_frames(conn, run_id, from_ts=args.get("from_ts"), to_ts=args.get("to_ts"),
                                  object=args.get("object"), zone=args.get("zone"), q=args.get("text"), limit=25)

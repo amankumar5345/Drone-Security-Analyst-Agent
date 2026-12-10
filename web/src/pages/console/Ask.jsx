@@ -13,6 +13,9 @@ const SUGGEST = {
   "05_drone_safety": ["Any drone safety alerts?", "What happened to the battery?", "Summarise this run", "Any alerts?"],
   footage: ["Summarise this run", "How many vehicles were seen?", "How many people were seen?", "Any alerts?"],
 };
+// questions about Vigil itself, answered from the built-in guide (config/guide.md)
+const ABOUT = ["How do I analyse a drone video?", "What models does Vigil use?", "How does Vigil decide to raise an alert?",
+  "What is the watch list?", "Can it detect fire?", "Is my video private?", "Why is analysis slow?", "Can I write my own rules?"];
 
 export default function Ask() {
   const { health, index } = useData();
@@ -22,6 +25,7 @@ export default function Ask() {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [frame, setFrame] = useState(null);
+  const [topic, setTopic] = useState(null);             // a guide section opened from an answer
   const pending = useRef(null);
   const logRef = useRef(null);
   const online = health.state === "online";
@@ -60,17 +64,23 @@ export default function Ask() {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1 className="d-2">Ask the analyst</h1>
-          <p className="lede">Questions about {title ? `“${title}”` : "this run"} are answered from the frame index, with the frames that prove each answer.</p>
+          <h1 className="d-2">Ask anything</h1>
+          <p className="lede">Ask about {title ? `“${title}”` : "this run"}, answered from the frame index with the frames that prove each answer,
+            or about Vigil itself: how to use it, how the models and rules work, the website, privacy and limits.</p>
         </div>
       </div>
       <div className="chat">
         <div className="chat-log" ref={logRef} aria-live="polite">
           {msgs.length === 0 && (
-            <div style={{ display: "grid", gap: 14, alignContent: "start" }}>
+            <div style={{ display: "grid", gap: 10, alignContent: "start" }}>
               <p className="muted" style={{ margin: 0 }}>Try one of these, or write your own.</p>
+              <p className="label" style={{ margin: "6px 0 0" }}>About this run</p>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 {(SUGGEST[runId] || (run?.scene ? SUGGEST.footage : SUGGEST.default)).map((s) => <button key={s} className="chip" onClick={() => ask(s)}>{s}</button>)}
+              </div>
+              <p className="label" style={{ margin: "10px 0 0" }}>About Vigil</p>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {ABOUT.map((s) => <button key={s} className="chip" onClick={() => ask(s)}>{s}</button>)}
               </div>
             </div>
           )}
@@ -83,9 +93,17 @@ export default function Ask() {
                 {m.role === "a" && (
                   <>
                     <div className="who">Vigil <span className="small muted" style={{ fontFamily: "var(--text)", fontWeight: 400 }}>
-                      {m.answered_by === "fallback" ? "answered by the built-in query router" : `answered by ${m.answered_by}`}, {m.latency_ms} ms
+                      {m.answered_by === "fallback" ? (m.guide?.length ? "answered from the guide" : "answered by the built-in query router") : `answered by ${m.answered_by}`}, {m.latency_ms} ms
                     </span></div>
                     <div>{m.answer}</div>
+                    {m.guide?.length > 0 && (
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10, alignItems: "center" }}>
+                        <span className="small muted">{m.answered_by === "fallback" ? "Also in the guide:" : "From the guide:"}</span>
+                        {(m.answered_by === "fallback" ? m.guide.slice(1) : m.guide).map((g) => (
+                          <button key={g.title} className="chip" onClick={() => setTopic(g)}>{g.title}</button>
+                        ))}
+                      </div>
+                    )}
                     {m.citations?.length > 0 && (
                       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
                         {m.citations.map((c) => (
@@ -100,16 +118,26 @@ export default function Ask() {
               </motion.div>
             ))}
           </AnimatePresence>
-          {busy && <div className="msg a muted">Searching the index…</div>}
+          {busy && <div className="msg a muted">Looking it up…</div>}
         </div>
         <form data-tour="ask" className="chat-input" onSubmit={(e) => { e.preventDefault(); ask(text); }}>
           <label htmlFor="q" className="sr-only" style={{ position: "absolute", left: -9999 }}>Question</label>
           <input id="q" className="input" value={text} onChange={(e) => setText(e.target.value)} maxLength={300}
-            placeholder={run?.scene ? "How many white cars were seen?" : "When did the blue truck come back?"} autoComplete="off" />
+            placeholder={run?.scene ? "How many white cars were seen? Or: how does the watch list work?" : "When did the blue truck come back? Or: how do I analyse a video?"} autoComplete="off" />
           <button className="btn" disabled={busy || !text.trim()} aria-label="Ask"><IconSend size={18} /> Ask</button>
         </form>
       </div>
       <Drawer open={!!frame} onClose={() => setFrame(null)} label="Frame detail"><FrameDetail frame={frame} index={index} /></Drawer>
+      <Drawer open={!!topic} onClose={() => setTopic(null)} label="From the guide">
+        {topic && (
+          <div style={{ display: "grid", gap: 12 }}>
+            <p className="label" style={{ margin: 0 }}>From the guide</p>
+            <h2 className="d-3" style={{ margin: 0 }}>{topic.title}</h2>
+            <p style={{ margin: 0, lineHeight: 1.6 }}>{topic.text}</p>
+            <button className="btn small ghost" style={{ justifySelf: "start" }} onClick={() => { setTopic(null); ask(topic.title); }}>Ask this</button>
+          </div>
+        )}
+      </Drawer>
     </div>
   );
 }

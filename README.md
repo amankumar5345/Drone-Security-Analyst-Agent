@@ -22,11 +22,11 @@ server takes about a minute to wake). The same explanation, with a clickable dia
 | Identify objects and events, log with context | In-browser detectors (people and vehicles from above, plus a watch list of 73 things found by name), a vision-language model, memory across frames → *"Blue Ford F150 spotted at garage, 12:00"*, *"0:16 In view: 27 vehicles (2 moving, 22 parked); 11 people"* | `agent/tracker.py`, `agent/vision.py` |
 | Security alerts from predefined rules | 12 house rules and 19 footage rules in YAML, plus rules you write in plain English | `config/rules.yaml`, `config/scene_rules.yaml`, `agent/custom_rules.py` |
 | Frame-by-frame index, query by time or object | SQLite + FTS5; filters, meaning search and follow-up questions | `agent/index.py`, `GET /api/runs/{id}/frames?object=truck` |
-| Tests | 103 tests (agent, footage engine, vision contract, API, live sessions) and an evaluation gate in CI | `tests/`, `.github/workflows/ci.yml` |
+| Tests | 128 tests (agent, footage engine, vision contract, API, live sessions) and an evaluation gate in CI | `tests/`, `.github/workflows/ci.yml` |
 | AI-generated component | the rules engine, generated from the YAML spec and then corrected | `agent/rules.py`, `PROMPTS.md` |
 | Dashboard (optional) | Live video, replay (recorded or live again), map, alerts, visitors, index, Ask, rules, evaluation | `web/` |
 | One-sentence summary (optional) | every run | `agent/memory.py`, `agent/scene.py` |
-| Follow-up questions (optional) | tool-calling agent with frame citations and a rule-based fallback | `POST /api/ask`, `agent/qa/` |
+| Follow-up questions (optional) | Ask anything: about a run (tool-calling agent with frame citations) or about Vigil itself, its models and the website (a built-in guide); rule-based fallback for both | `POST /api/ask`, `agent/qa/`, `config/guide.md` |
 
 ## Architecture
 
@@ -117,7 +117,7 @@ flowchart LR
 | Alert manager | One alert per subject and rule; repeats update it, persistent ones escalate, minor ones resolve on exit. | `agent/alerts.py` |
 | Analyst + response | A reason and one action per new or escalated alert (LLM or fact template, may raise severity, never lower it), and a simulated drone command. | `agent/analyst.py`, `agent/response.py` |
 | Index | Every frame, detection, entity, visit, event, alert and summary, written as it happens; full-text search. | `db/schema.sql`, `agent/index.py` |
-| Ask | Answers only through tools over the index and cites frames; without a key, a rule-based router. | `agent/qa/` |
+| Ask | Questions about a run are answered only through tools over the index, citing frames; questions about Vigil itself (how to use it, models, rules, privacy, limits, troubleshooting) from a built-in guide of about 40 sections. With a key a model picks the tools; without one, a router decides which kind of question it is. | `agent/qa/`, `config/guide.md` |
 
 ### Live video, step by step
 
@@ -166,7 +166,7 @@ The house engine runs the same ten steps for every frame (about 0.3 ms per frame
 | Replay | Any footage run → **Recorded analysis** (clip with live-traced boxes, analysed frames, map, log, alerts) or **Live** (the clip analysed again as it plays, kept as a new run only if you ask) |
 | Saved runs | scenario YAML → `build.py` runs the agent → seed DB, run files, metrics → the console replays them instantly |
 | Scenario stream | Replay → Live on the server → `GET /api/stream/{scenario}` → one frame per tick over server-sent events |
-| Questions | Ask → Gemini or Groq picks tools (`search_frames`, `list_alerts`, `search_entities`, `count_objects`, …) → answer cites frames |
+| Questions | Ask → Gemini or Groq picks tools (`search_frames`, `list_alerts`, `count_objects`, `search_guide`, …) → answer cites frames, or guide sections for questions about the app |
 
 Analysed footage is listed on the Live video page and in the run picker ("Analysed on this server"),
 kept for `RUN_KEEP_HOURS` (24 by default) on the free server, and indexed again on demand after a
@@ -284,7 +284,7 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-api.txt
 cp .env.example .env            # optional: free Gemini / Groq keys
 python scripts/build.py         # runs all scenarios: db/seed.sqlite, web/public/data, metrics
-python -m pytest -q             # 103 tests
+python -m pytest -q             # 128 tests
 cd web && npm ci && npm run build && cd ..
 uvicorn api.main:app --port 8000   # open http://localhost:8000
 ```
@@ -356,12 +356,12 @@ agent/        pipeline (house engine), scene (footage engine), vision, tracker (
               index (SQLite), qa/ (tools, agent, fallback), video, evaluate, llm_only, semantic, notify
 api/          FastAPI: live sessions, recent runs, read API, stream (SSE), sandbox, rules, feedback, Q&A;
               serves the dashboard
-config/       property, house rules, footage rules, watch list, routine + learned baseline, prompts
+config/       property, house rules, footage rules, watch list, the Ask guide, routine + learned baseline, prompts
 scenarios/    14 runs: 8 development, 5 held-out with ground truth, 1 real VisDrone sequence
 scripts/      build, export_watchlist, train_visdrone, visdrone, import_detector, import_upload, learn_routine, scale_test,
               video_ingest, check_providers
 notebooks/    full VisDrone training on a free Kaggle or Colab GPU
-tests/        103 tests
+tests/        128 tests
 web/          React + Vite dashboard; src/lib holds the detectors, live engine, motion and tracing;
               public/models holds the ONNX detectors (drone-trained, watch list, 80-class fallback)
 ```

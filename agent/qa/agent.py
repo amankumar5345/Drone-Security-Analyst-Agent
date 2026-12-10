@@ -44,6 +44,7 @@ def _llm_answer(conn, run_id: str, question: str, chain) -> dict:
     system = (CONFIG_DIR / "prompts" / "qa_system.md").read_text()
     messages: list[dict] = [{"role": "system", "content": system}, {"role": "user", "content": question}]
     used_tools: list[str] = []
+    guide_used: list[dict] = []
     provider = None
     for _ in range(4):
         resp, provider = chain.chat(messages, tools=TOOL_SPECS, temperature=0.1)
@@ -57,6 +58,8 @@ def _llm_answer(conn, run_id: str, question: str, chain) -> dict:
                 args = json.loads(tc.function.arguments or "{}")
                 out = call_tool(conn, run_id, tc.function.name, args)
                 used_tools.append(tc.function.name)
+                if tc.function.name == "search_guide":
+                    guide_used += [x for x in out["sections"][:2] if x not in guide_used]
                 messages.append({"role": "tool", "tool_call_id": tc.id, "content": json.dumps(out, default=str)[:6000]})
             continue
         text = msg.content or ""
@@ -64,5 +67,5 @@ def _llm_answer(conn, run_id: str, question: str, chain) -> dict:
             raise ValueError("model answered without using tools")
         cites = re.findall(r"[\w.]+/F\d{4}", text)
         text = re.sub(r"\s*\[?\(?[\w.]+/F\d{4}\)?\]?", "", text).strip()
-        return {"answer": text, "citations": cites, "tools": used_tools, "answered_by": provider}
+        return {"answer": text, "citations": cites, "tools": used_tools, "answered_by": provider, "guide": guide_used[:3]}
     raise ValueError("too many tool rounds")
