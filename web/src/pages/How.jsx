@@ -1,21 +1,207 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Mark } from "../components/Icons";
 
+/* ---------------------------------------------------------------- architecture
+   Drawn as a surveyor's sheet: one column per layer, the agent chain in the middle.
+   Every block is clickable and explains itself below the drawing. */
+
+const W = 1100, H = 600;
+const CHAIN_X = 260, CHAIN_W = 210, CH = 44, CHAIN_Y = [56, 112, 168, 224, 280, 336, 392];
+
+const NODES = [
+  // sources
+  { id: "sim", x: 20, y: 46, w: 186, h: 64, t: "Simulated patrols", s: ["text frames + telemetry", "14 scenarios, YAML"], g: "src",
+    what: "Each scenario is a timed list of frames: what the drone saw, written as text, plus its zone, altitude, battery and state. Thirteen carry hand-written ground truth (which alerts must fire, how many visits each vehicle made), so the agent can be scored.",
+    files: ["scenarios/*.yaml", "config/property.yaml"] },
+  { id: "video", x: 20, y: 136, w: 186, h: 64, t: "Your video", s: ["detected in your browser", "YOLOv8n, VisDrone-trained"], g: "src",
+    what: "The browser samples a frame every few seconds and runs the drone-trained detector (ONNX in WebAssembly) or COCO-SSD. Only small JPEGs and boxes are uploaded. Real VisDrone footage is processed the same way, with the drone’s own motion measured between frames.",
+    files: ["web/src/lib/videoAnalyze.js", "web/src/lib/yoloDetector.js", "agent/video.py"] },
+  { id: "live", x: 20, y: 226, w: 186, h: 64, t: "Live on the server", s: ["streamed frame by frame", "or typed in by you"], g: "src",
+    what: "Replay can stream any scenario through a fresh agent on the server, one frame at a time, over server-sent events. The live panel lets you type a new frame (“person climbing the fence”) into a running session.",
+    files: ["api/main.py: /api/stream, /api/sandbox", "web/src/lib/stream.js"] },
+  // agent chain
+  { id: "perception", x: CHAIN_X, y: CHAIN_Y[0], w: CHAIN_W, h: CH, t: "Perception", s: ["text or boxes → detections"], g: "chain",
+    what: "Turns each frame into typed detections: class, colour, make, model, clothing, action, zone. Text goes to an LLM with a strict JSON schema (cached), or to a typo-tolerant parser when no key is set. Video boxes are mapped from detector classes.",
+    files: ["agent/perception/text_llm.py", "agent/perception/regex.py", "agent/video.py"] },
+  { id: "telemetry", x: CHAIN_X, y: CHAIN_Y[1], w: CHAIN_W, h: CH, t: "Telemetry monitor", s: ["battery, gaps, geofence, altitude"], g: "chain",
+    what: "Watches the drone itself. Missing telemetry, low or critical battery, leaving the geofence and flying outside the altitude band become safety events, with recovery when they clear.",
+    files: ["agent/telemetry.py"] },
+  { id: "memory", x: CHAIN_X, y: CHAIN_Y[2], w: CHAIN_W, h: CH, t: "Memory", s: ["entities, visits, dwell"], g: "chain",
+    what: "Matches each detection to someone or something already seen. Video boxes are matched by position first, after shifting remembered boxes by the drone’s own motion; text detections by type, colour, make and model, people only by clothing within one session. Visits open and close, dwell is timed per zone.",
+    files: ["agent/tracker.py"] },
+  { id: "rules", x: CHAIN_X, y: CHAIN_Y[3], w: CHAIN_W, h: CH, t: "Rules", s: ["12 readable rules + context"], g: "chain", hot: true,
+    what: "Twelve rules in a YAML file decide every alert, using what memory knows: after hours, restricted zone, dwell, visit count, registered or not. Context can hold a rule back (a courier waiting while a delivery van is on site), and so can the owner’s feedback.",
+    files: ["config/rules.yaml", "agent/rules.py"] },
+  { id: "alerts", x: CHAIN_X, y: CHAIN_Y[4], w: CHAIN_W, h: CH, t: "Alert manager", s: ["dedupe, escalate, resolve"], g: "chain",
+    what: "A repeated hit updates one alert instead of creating another. Alerts that persist escalate; minor ones resolve when the subject leaves. Each alert keeps its evidence frames.",
+    files: ["agent/alerts.py"] },
+  { id: "analyst", x: CHAIN_X, y: CHAIN_Y[5], w: CHAIN_W, h: CH, t: "Analyst", s: ["a reason and one action"], g: "chain", hot: true,
+    what: "New and escalated alerts get a plain reason and one recommended action. An LLM writes it when a key is set, a fact template otherwise. It may raise severity one level, never lower it, and it never invents facts outside the alert.",
+    files: ["agent/analyst.py", "config/prompts/"] },
+  { id: "response", x: CHAIN_X, y: CHAIN_Y[6], w: CHAIN_W, h: CH, t: "Drone response", s: ["hold, track, capture, return"], g: "chain",
+    what: "Every alert carries a structured, simulated command for the drone (hold over the gate with the spotlight, track a person, orbit a vehicle, return to dock). It is drawn on the map; a real dock would receive it through its mission API.",
+    files: ["agent/response.py"] },
+  // context
+  { id: "llm", x: 520, y: 56, w: 160, h: 44, t: "Free LLMs", s: ["Gemini, then Groq"], g: "ctx",
+    what: "An OpenAI-compatible provider chain: Gemini first, Groq if it fails or runs out of quota, then the deterministic fallback. Every response is cached by prompt, so rebuilding costs nothing. Nothing depends on a key being present.",
+    files: ["agent/providers.py", "agent/cache.py", "cache/*.jsonl"] },
+  { id: "routine", x: 520, y: 168, w: 160, h: 44, t: "Learned routine", s: ["rare for this hour?"], g: "ctx",
+    what: "Learned from four weeks of (simulated) patrols: on how many days each object type was seen in each zone around each hour. A sighting seen on under 10% of days becomes an “unusual for the hour” insight. Insights are context, kept apart from alerts.",
+    files: ["agent/routine.py", "config/routine.yaml", "scripts/learn_routine.py"] },
+  { id: "feedback", x: 520, y: 224, w: 160, h: 44, t: "Owner feedback", s: ["registered, false alarm"], g: "ctx",
+    what: "The owner’s verdict on an alert: “I know this vehicle” adds it to the allowlist; “false alarm here” silences that rule for that kind of object in that zone. It applies to new live runs, streams and uploads, and the log says when it held an alert back.",
+    files: ["agent/feedback.py", "web/src/components/Feedback.jsx"] },
+  // store
+  { id: "index", x: 730, y: 46, w: 150, h: 390, t: "Index", s: ["SQLite + FTS5"], g: "store",
+    what: "Everything is written as it happens: frames with full-text search, detections with boxes, entities and visits, events (arrivals, dwell, unusual), alerts, rolling summaries and feedback. Queries by time, object, zone or words take under a millisecond at 20 drones’ worth of frames.",
+    files: ["db/schema.sql", "agent/index.py", "agent/memory.py"],
+    rows: ["frames", "detections", "entities", "visits", "events", "alerts", "summaries", "feedback"] },
+  // interfaces
+  { id: "api", x: 930, y: 46, w: 150, h: 120, t: "API", s: ["FastAPI", "REST, SSE stream", "Q&A agent"], g: "out",
+    what: "Read endpoints for runs, frames, entities, alerts and summaries; the live stream and sandbox; video jobs; feedback; and the Q&A agent, which answers only through tools over the index and cites the frames it used. Rate-limited for the free host.",
+    files: ["api/main.py", "agent/qa/"] },
+  { id: "console", x: 930, y: 196, w: 150, h: 86, t: "Console", s: ["map, replay, alerts", "visitors, index, ask"], g: "out",
+    what: "React dashboard: property plan with live heat, frame-by-frame replay, alerts with evidence, visitors and their visits, the searchable frame index, questions, real video and the evaluation. Saved runs load as static files, so it works while the server wakes.",
+    files: ["web/src/pages/console/", "web/src/components/PropertyPlan.jsx"] },
+  { id: "phone", x: 930, y: 312, w: 150, h: 50, t: "Phone alerts", s: ["Telegram, optional"], g: "out",
+    what: "High and critical alerts from live sessions, streams and uploads can go to a Telegram chat. Set two environment variables on the server; it is off otherwise.",
+    files: ["agent/notify.py"] },
+  // offline
+  { id: "build", x: 40, y: 512, w: 235, h: 60, t: "Build and evaluate", s: ["→ seed DB, saved runs, metrics"], g: "off",
+    what: "Runs every scenario through the agent and through the ablations (no memory, no typo repair, LLM-only), scores them against ground truth and writes the seed database, the run files the console loads and the metrics.",
+    files: ["scripts/build.py", "agent/evaluate.py", "agent/llm_only.py"] },
+  { id: "train", x: 300, y: 512, w: 235, h: 60, t: "Detector training", s: ["→ ONNX model for the browser"], g: "off",
+    what: "Fine-tunes YOLOv8n on VisDrone drone imagery (recall 16% → 36%, small objects 5% → 21%) and exports it to ONNX, which the browser runs on uploaded video.",
+    files: ["scripts/train_visdrone.py", "notebooks/train_visdrone_gpu.ipynb"] },
+  { id: "learn", x: 560, y: 512, w: 235, h: 60, t: "Routine learning", s: ["→ routine baseline"], g: "off",
+    what: "Simulates four weeks of patrols from the household routine and learns the per-zone, per-hour baseline the agent uses for “unusual for the hour”.",
+    files: ["scripts/learn_routine.py", "config/routine_baseline.json"] },
+  { id: "ci", x: 820, y: 512, w: 240, h: 60, t: "CI and deploy", s: ["→ tests, eval gate, Render"], g: "off",
+    what: "Every push rebuilds, runs the tests and fails if evaluation scores drop. Render rebuilds the Docker image (dashboard + API) and deploys it on the free tier; a scheduled ping keeps it awake.",
+    files: [".github/workflows/", "Dockerfile", "render.yaml"] },
+];
+const BY_ID = Object.fromEntries(NODES.map((n) => [n.id, n]));
+const cy = (n) => n.y + n.h / 2;
+
+function Box({ n, sel, onSelect }) {
+  const on = sel === n.id;
+  const dashed = n.g === "ctx";
+  return (
+    <g className={`arch-node g-${n.g}${on ? " on" : ""}`} role="button" tabIndex={0} aria-pressed={on} aria-label={n.t}
+      onClick={() => onSelect(n.id)} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onSelect(n.id))}>
+      <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={4} strokeDasharray={dashed ? "5 4" : undefined} />
+      {n.hot && <rect x={n.x} y={n.y} width={4} height={n.h} className="hot" />}
+      <text x={n.x + 12} y={n.y + (n.h <= 50 ? 19 : 24)} className="t">{n.t}</text>
+      {n.s.map((line, i) => <text key={i} x={n.x + 12} y={n.y + (n.h <= 50 ? 35 : 42) + i * 16} className="s">{line}</text>)}
+      {n.rows && n.rows.map((r, i) => (
+        <g key={r}>
+          <line x1={n.x + 12} x2={n.x + n.w - 12} y1={n.y + 74 + i * 38} y2={n.y + 74 + i * 38} className="rowline" />
+          <text x={n.x + 12} y={n.y + 98 + i * 38} className="s">{r}</text>
+        </g>
+      ))}
+    </g>
+  );
+}
+
+function Architecture({ sel, onSelect }) {
+  const reduced = useReducedMotion();
+  const p = BY_ID.perception, r = BY_ID.response, idx = BY_ID.index;
+  // the packet: in from a source, down the chain, into the index, out to the API
+  const path = [
+    [205, cy(BY_ID.sim)], [230, cy(BY_ID.sim)], [230, cy(p)], [CHAIN_X, cy(p)],
+    [CHAIN_X + CHAIN_W / 2, cy(p)], [CHAIN_X + CHAIN_W / 2, cy(r)],
+    [482, 414], [726, 414], [805, 414], [805, 110], [926, 110],
+  ];
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="arch" role="group" aria-label="Vigil architecture. Select a block to read about it.">
+      <defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0 0 L10 5 L0 10 z" className="ahead" />
+        </marker>
+      </defs>
+      {[["Inputs", 20], ["Agent, one session per run", 248], ["Context", 520], ["Memory", 730], ["Out", 930]].map(([t, x]) => (
+        <text key={t} x={x} y={28} className="col">{t}</text>
+      ))}
+      <rect x={248} y={44} width={234} height={404} rx={6} className="bracket" />
+      <rect x={20} y={466} width={1060} height={122} rx={6} className="band" />
+      <text x={40} y={494} className="col">Offline, on a laptop or in CI</text>
+
+      {/* inputs → perception */}
+      <path d={`M206 ${cy(BY_ID.sim)} H230 M206 ${cy(BY_ID.video)} H230 M206 ${cy(BY_ID.live)} H230 M230 ${cy(BY_ID.live)} V${cy(p)} H${CHAIN_X - 3}`} className="wire" markerEnd="url(#ah)" />
+      {/* chain */}
+      {CHAIN_Y.slice(0, -1).map((y, i) => (
+        <path key={i} d={`M${CHAIN_X + CHAIN_W / 2} ${y + CH} V${CHAIN_Y[i + 1] - 2}`} className="wire" markerEnd="url(#ah)" />
+      ))}
+      {/* context */}
+      <path d={`M520 ${cy(BY_ID.llm)} H${CHAIN_X + CHAIN_W + 4}`} className="wire soft" markerEnd="url(#ah)" />
+      <path d={`M520 ${cy(BY_ID.llm) + 10} H500 V${cy(BY_ID.analyst)} H${CHAIN_X + CHAIN_W + 4}`} className="wire soft" markerEnd="url(#ah)" />
+      <path d={`M520 ${cy(BY_ID.routine)} H${CHAIN_X + CHAIN_W + 4}`} className="wire soft" markerEnd="url(#ah)" />
+      <path d={`M520 ${cy(BY_ID.feedback)} H${CHAIN_X + CHAIN_W + 4}`} className="wire soft" markerEnd="url(#ah)" />
+      {/* agent → index → API → console, phone */}
+      <path d={`M482 414 H${idx.x - 4}`} className="wire" markerEnd="url(#ah)" />
+      <text x={560} y={406} className="note">writes every frame</text>
+      <path d={`M${idx.x + idx.w} 106 H926`} className="wire" markerEnd="url(#ah)" />
+      <path d={`M1005 166 V192`} className="wire" markerEnd="url(#ah)" />
+      <path d={`M1080 140 H1092 V337 H1084`} className="wire" markerEnd="url(#ah)" />
+      {/* offline → index */}
+      <path d={`M805 466 V${idx.y + idx.h + 4}`} className="wire soft" markerEnd="url(#ah)" />
+      <text x={812} y={456} className="note">seed</text>
+
+      {NODES.map((n) => <Box key={n.id} n={n} sel={sel} onSelect={onSelect} />)}
+
+      {!reduced && (
+        <motion.circle r={5} className="packet"
+          animate={{ cx: path.map((q) => q[0]), cy: path.map((q) => q[1]) }}
+          transition={{ duration: 6, ease: "linear", repeat: Infinity, repeatDelay: 1.2, times: path.map((_, i) => i / (path.length - 1)) }} />
+      )}
+    </svg>
+  );
+}
+
+/* ---------------------------------------------------------------- life of a frame */
+
 const STEPS = [
-  ["Frames and telemetry arrive", "Each frame is a text description (simulated) or an image (real video), plus the drone’s position, altitude, battery and state."],
-  ["Perception", "Text goes to an LLM with a strict JSON schema, cached, with a typo-tolerant parser as fallback. Video goes through YOLO for objects and a vision-language model for the caption; the two are merged into the same detections."],
-  ["Telemetry monitor", "Missing telemetry, low battery, leaving the geofence and flying outside the altitude band become safety events."],
-  ["Memory", "Each detection is matched to a known entity by type, colour, make and model, or to clothing for people. Visits open and close, dwell time is measured per zone."],
-  ["Rules", "Twelve readable rules in a YAML file decide alerts, using what memory knows: after hours, dwell, visit count, registered or not."],
-  ["Alert manager", "Repeated hits update one alert instead of creating new ones. Alerts that persist are escalated; minor ones close when the subject leaves."],
-  ["Analyst", "New and escalated alerts get a reason and one action. An LLM writes it when available, a fact template otherwise. It may raise severity, never lower it."],
-  ["Index and answers", "Frames, detections, entities, visits, events and alerts go into SQLite with full-text search. The Q&A agent answers only through tools over this index and cites frames."],
+  ["Frame arrives", "perception", "A text description (simulated patrol) or a set of detector boxes (real video), with the drone’s zone, altitude, battery and state. Video frames also carry how far the drone moved since the last one."],
+  ["Perception", "perception", "The frame becomes typed detections. Text: LLM with a strict schema, cached, or the typo-tolerant parser. Video: detector classes mapped to people and vehicle types, colour read from the pixels after white balance."],
+  ["Telemetry check", "telemetry", "Battery, signal, geofence and altitude are checked before anything else, so a drone in trouble is flagged even on an empty frame."],
+  ["Memory", "memory", "Remembered boxes are shifted by the drone’s motion, then each detection is matched to an entity: by position for video, by make, model and colour for text, by clothing for people. Arrivals, returns, moves and departures are logged with the zone and time."],
+  ["Routine check", "routine", "For each arrival the agent asks how often this type of object is seen in this zone around this hour. If rarely, it logs an “unusual for the hour” insight. No alert is raised by this."],
+  ["Rules", "rules", "Each observation is tested against the twelve rules. Context and owner feedback can hold a rule back; the reason is recorded."],
+  ["Alert manager", "alerts", "A hit opens an alert or updates the one already open for that subject. Persistent alerts escalate, minor ones resolve when the subject leaves."],
+  ["Analyst and response", "analyst", "New and escalated alerts get a reason, one action and a drone command. High and critical alerts can go to a phone."],
+  ["Index and notes", "index", "The frame, detections, events and alerts are written to SQLite at once. Every ten frames the log is condensed into a short note; the run summary is built from those notes, so cost stays flat on long footage."],
+  ["Answers", "api", "Questions are answered by a tool-calling agent that can only search this index, so every answer points to the frames behind it."],
+];
+
+/* ---------------------------------------------------------------- four ways in */
+
+const FLOWS = [
+  ["Saved runs", "What the console shows by default, ready instantly.", ["Scenario YAML", "build.py runs the agent", "Seed database, run files, metrics", "Console replays them"]],
+  ["Your video", "Real video, without a GPU on the server.", ["Browser samples frames", "YOLOv8n (VisDrone) in WebAssembly", "Small JPEGs and boxes to the server", "Same agent, saved as a run for two hours"]],
+  ["Live on the server", "The agent working in real time.", ["Replay: Live on the server", "GET /api/stream", "One frame processed per tick", "Server-sent event updates map, log, alerts"]],
+  ["Questions", "Follow-up questions about any run.", ["Ask", "Gemini or Groq picks tools", "Search frames, alerts, visitors, unusual", "Answer with cited frames; no key → rule-based router"]],
+];
+
+const STACK = [
+  ["Agent", "Python 3.11, Pydantic, YAML rules", "Readable, testable, no framework lock-in"],
+  ["Language models", "Gemini and Groq free tiers, OpenAI-compatible client", "Fallback chain and a response cache; works with no key at all"],
+  ["Vision", "YOLOv8n fine-tuned on VisDrone, ONNX Runtime Web; COCO-SSD", "Runs in the visitor’s browser, so the free server needs no GPU"],
+  ["Storage", "SQLite with FTS5", "One file, full-text search, sub-millisecond queries at this scale"],
+  ["API", "FastAPI, server-sent events, slowapi rate limits", "Streaming without websockets; safe on a shared demo"],
+  ["Dashboard", "React, Vite, Framer Motion, three.js", "Static files for saved runs, so it works while the server wakes"],
+  ["Hosting", "Render free web service (Docker), GitHub Actions", "Tests and an evaluation gate on every push"],
 ];
 
 export default function How() {
+  const [sel, setSel] = useState("memory");
   useEffect(() => { document.documentElement.dataset.time = "day"; document.title = "How Vigil works"; }, []);
+  const n = BY_ID[sel];
+  const pick = (id) => {
+    setSel(id);
+    document.getElementById("arch")?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  };
   return (
     <div className="grain" style={{ minHeight: "100vh" }}>
       <nav className="topbar" style={{ position: "sticky" }}>
@@ -25,25 +211,70 @@ export default function How() {
           <Link className="btn small" to="/console">Open the console</Link>
         </span>
       </nav>
-      <main className="page" style={{ maxWidth: 1120, margin: "0 auto", position: "relative", zIndex: 2 }}>
+      <main className="page" style={{ maxWidth: 1180, margin: "0 auto", position: "relative", zIndex: 2 }}>
         <h1 className="d-1" style={{ margin: "40px 0 18px", maxWidth: "11ch" }}>How a frame becomes a decision</h1>
-        <p className="lede">One pipeline runs in two places: offline, to build the saved runs and the evaluation, and live on the server, when you test the agent with your own frames.</p>
-        <ol style={{ listStyle: "none", padding: 0, margin: "48px 0 0" }}>
-          {STEPS.map(([t, d], i) => (
-            <motion.li key={t} initial={{ opacity: 0 }} whileInView={{ opacity: 1 }} viewport={{ once: true, margin: "-60px" }}
-              style={{ display: "grid", gridTemplateColumns: "72px minmax(0, 1fr)", gap: 20, padding: "22px 0", borderTop: "1px solid var(--line)" }}>
-              <span className="num" style={{ fontSize: 44, lineHeight: 1, color: i === 4 || i === 6 ? "var(--heat-high)" : "var(--ink)" }}>{i + 1}</span>
-              <div><h2 className="d-3" style={{ margin: "0 0 6px" }}>{t}</h2><p style={{ margin: 0, maxWidth: "70ch", color: "var(--ink-2)" }}>{d}</p></div>
-            </motion.li>
-          ))}
-        </ol>
-        <section className="sheet" style={{ marginTop: 40 }}>
+        <p className="lede">One agent pipeline runs in three places: offline, to build the saved runs and score them; on the server, for live streams, your typed frames and uploaded video; and behind every answer in Ask.
+          Rules decide alerts, memory supplies the facts, and language models only explain and describe.</p>
+
+        <section id="arch" className="sheet" style={{ marginTop: 48, scrollMarginTop: 80 }}>
+          <div style={{ display: "flex", alignItems: "baseline", gap: 16, flexWrap: "wrap" }}>
+            <h2 className="d-2" style={{ margin: "0 0 6px" }}>Architecture</h2>
+            <span className="muted">Select any block to see what it does and where it lives.</span>
+          </div>
+          <p className="small muted arch-hint">Scroll sideways to see the whole drawing.</p>
+          <div className="arch-scroll"><Architecture sel={sel} onSelect={setSel} /></div>
+          <AnimatePresence mode="wait">
+            <motion.div key={n.id} className="arch-detail" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}
+              aria-live="polite">
+              <h3 className="d-3" style={{ margin: 0 }}>{n.t}</h3>
+              <p style={{ margin: 0 }}>{n.what}</p>
+              <p className="files">{n.files.map((f) => <code key={f}>{f}</code>)}</p>
+            </motion.div>
+          </AnimatePresence>
+        </section>
+
+        <section className="sheet" style={{ marginTop: 56 }}>
+          <h2 className="d-2" style={{ margin: "0 0 6px" }}>The life of one frame</h2>
+          <p className="muted" style={{ margin: 0, maxWidth: "70ch" }}>The same ten steps run for every frame, in this order, whether it comes from a scenario, a video or a live stream. About 0.3 ms per frame without language models.</p>
+          <ol className="frame-steps">
+            {STEPS.map(([t, node, d], i) => (
+              <li key={t}>
+                <span className="num">{i + 1}</span>
+                <div>
+                  <h3 className="d-4" style={{ margin: "0 0 4px" }}>{t}</h3>
+                  <p style={{ margin: 0 }}>{d}</p>
+                  <button className="link-btn" onClick={() => pick(node)}>Find {BY_ID[node].t} on the diagram</button>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section className="sheet" style={{ marginTop: 56 }}>
+          <h2 className="d-2" style={{ margin: "0 0 18px" }}>Four ways in</h2>
+          <div className="flows">
+            {FLOWS.map(([t, why, steps]) => (
+              <div key={t} className="flow">
+                <div><h3 className="d-4" style={{ margin: 0 }}>{t}</h3><p className="small muted" style={{ margin: "2px 0 0" }}>{why}</p></div>
+                <ol>{steps.map((s) => <li key={s}>{s}</li>)}</ol>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="sheet" style={{ marginTop: 56 }}>
           <h2 className="d-2" style={{ margin: "0 0 14px" }}>Built to run free</h2>
           <div className="split" style={{ alignItems: "start" }}>
-            <p style={{ margin: 0 }}>Expensive model calls happen offline and are cached in the repository, so rebuilding costs nothing and reviewers always see complete runs.
-              The deployed server only does the cheap work: replaying runs, processing frames you inject and answering questions.</p>
-            <p style={{ margin: 0 }}>When the free LLM quota runs out, every stage falls back to deterministic code: the parser, fact-based explanations and a query router.
-              Answers say which one produced them. Scaling to many drones means one queue per drone, stateless workers and tracker state in Redis.</p>
+            <div style={{ display: "grid", gap: 14 }}>
+              <p style={{ margin: 0 }}>Expensive work happens offline: model calls are cached in the repository, the detector is trained once and runs in your browser, and the saved runs are static files.
+                The free server only does the cheap work: streaming, live frames, uploads and answers.</p>
+              <p style={{ margin: 0 }}>When the free LLM quota runs out, every stage falls back to deterministic code: the parser, fact-based explanations and a query router. Answers say which one produced them.</p>
+              <p style={{ margin: 0 }}>At fleet scale the design becomes one queue per drone, stateless workers keyed by property, tracker state in Redis and Postgres instead of SQLite. One worker already handles about 1,400 frames a second.</p>
+            </div>
+            <table className="table">
+              <thead><tr><th>Layer</th><th>Choice</th><th>Why</th></tr></thead>
+              <tbody>{STACK.map(([a, b, c]) => <tr key={a}><td>{a}</td><td>{b}</td><td className="muted">{c}</td></tr>)}</tbody>
+            </table>
           </div>
         </section>
       </main>

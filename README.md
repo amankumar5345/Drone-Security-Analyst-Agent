@@ -13,11 +13,155 @@ Everything runs on free tiers.
 | Identify objects and events, log with context | `agent/perception/`, `agent/tracker.py` → *"Blue Ford F150 spotted at garage, 12:00."* |
 | Security and safety alerts from your own rules | `config/rules.yaml`, `agent/rules.py`, `agent/alerts.py` → *"Person loitering at main gate since 23:58, 00:01."* |
 | Frame-by-frame index, query by time or object | `db/schema.sql` (SQLite + FTS5), `agent/index.py`, `GET /api/runs/{id}/frames?object=truck` |
-| Tests | `tests/` (39 tests: "truck logged correctly", "alert raised at midnight", …) |
+| Tests | `tests/` (65 tests: "truck logged correctly", "alert raised at midnight", live stream, feedback, …) |
 | AI-generated component | the rules engine; see `PROMPTS.md` |
 | Dashboard (brownie point) | `web/`: landing page with a live 3D scene, console with plan, replay, alerts, visitors, index, Q&A, evaluation |
 | One-sentence video summary | every run, `agent/memory.py` (LLM rewrite optional) |
 | Follow-up questions | `POST /api/ask`, tool-calling agent with frame citations and a deterministic fallback |
+
+## How it works
+
+Live demo: <https://vigil-drone-security.onrender.com> (the free server takes about a minute to wake).
+The same explanation, with a clickable diagram, is at [/how](https://vigil-drone-security.onrender.com/how).
+
+One agent pipeline runs in three places: **offline**, to build the saved runs and score them; **on the
+server**, for live streams, typed-in frames and uploaded video; and **behind every answer** in Ask.
+Rules decide alerts, memory supplies the facts, and language models only describe and explain.
+
+### Architecture
+
+```mermaid
+flowchart LR
+  subgraph IN["Inputs"]
+    SIM["Simulated patrols<br/>text frames + telemetry<br/>scenarios/*.yaml"]
+    VID["Your video<br/>YOLOv8n (VisDrone) in the browser"]
+    LIVE["Live on the server<br/>SSE stream or typed frames"]
+  end
+
+  subgraph AGENT["Agent: one AgentSession per run (agent/)"]
+    direction TB
+    P["Perception<br/>text or boxes to detections"] --> T["Telemetry monitor<br/>battery, gaps, geofence, altitude"]
+    T --> M["Memory<br/>entities, visits, dwell<br/>camera-motion compensation"]
+    M --> R["Rules<br/>12 YAML rules + context"]
+    R --> A["Alert manager<br/>dedupe, escalate, resolve"]
+    A --> AN["Analyst<br/>reason + one action"]
+    AN --> D["Drone response<br/>hold, track, capture, return"]
+  end
+
+  subgraph CTX["Context"]
+    LLM["Free LLMs<br/>Gemini, then Groq, cached"]
+    RT["Learned routine<br/>rare for this hour?"]
+    FB["Owner feedback<br/>registered, false alarm"]
+  end
+
+  DB[("Index: SQLite + FTS5<br/>frames, detections, entities,<br/>visits, events, alerts,<br/>summaries, feedback")]
+
+  subgraph OUT["Out"]
+    API["FastAPI<br/>REST, SSE stream, Q&A agent"]
+    UI["Console<br/>React + Vite"]
+    TG["Telegram alerts<br/>optional"]
+  end
+
+  subgraph OFF["Offline: laptop or CI"]
+    B["build.py<br/>run + score scenarios"]
+    TR["train_visdrone.py<br/>fine-tune, export ONNX"]
+    LR["learn_routine.py<br/>4 weeks of patrols"]
+    CI["GitHub Actions<br/>tests + eval gate"]
+  end
+
+  SIM --> P
+  VID --> P
+  LIVE --> P
+  LLM -.-> P
+  LLM -.-> AN
+  RT -.-> M
+  FB -.-> R
+  AGENT -- "writes every frame" --> DB
+  DB --> API
+  API --> UI
+  API --> TG
+  B -- "seed DB, run files, metrics" --> DB
+  TR -. "model.onnx" .-> VID
+  LR -. "routine baseline" .-> RT
+  CI -. "deploy" .-> API
+```
+
+| Part | What it does | Where |
+|---|---|---|
+| Perception | Text frames go to an LLM with a strict JSON schema (cached) or to a typo-tolerant parser; video boxes are mapped from detector classes, colour read from pixels after white balance. | `agent/perception/`, `agent/video.py` |
+| Telemetry monitor | Missing telemetry, low battery, leaving the geofence, wrong altitude become safety events. | `agent/telemetry.py` |
+| Memory | Matches detections to entities: by position for video (after shifting remembered boxes by the drone's own motion), by make/model/colour for text, by clothing for people within one session. Opens and closes visits, times dwell. | `agent/tracker.py` |
+| Rules | 12 readable rules decide every alert; context (courier + delivery van) and owner feedback can hold one back, with the reason recorded. | `config/rules.yaml`, `agent/rules.py` |
+| Alert manager | One alert per subject and rule; repeats update it, persistent ones escalate, minor ones resolve on exit. | `agent/alerts.py` |
+| Analyst | Reason and one action per new or escalated alert, by LLM or fact template; may raise severity, never lower it. | `agent/analyst.py` |
+| Drone response | A structured, simulated command for every alert. | `agent/response.py` |
+| Learned routine | "Unusual for the hour" insights from four weeks of simulated patrols; context, not alerts. | `agent/routine.py` |
+| Owner feedback | Registered vehicles and flagged false alarms, applied to new live sessions. | `agent/feedback.py` |
+| Index | Everything is written as it happens; full-text search over frames. | `db/schema.sql`, `agent/index.py` |
+| Q&A | Tool-calling agent over the index, with frame citations and a rule-based fallback. | `agent/qa/` |
+
+### The life of one frame
+
+The same ten steps run for every frame, whether it comes from a scenario, a video or a live stream
+(about 0.3 ms per frame without language models).
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant S as Source
+  participant P as Perception
+  participant T as Telemetry
+  participant M as Memory
+  participant RT as Routine
+  participant R as Rules
+  participant A as Alerts + Analyst
+  participant DB as Index
+  S->>P: frame (text or boxes) + telemetry + camera motion
+  P->>T: typed detections
+  T->>T: battery, signal, geofence, altitude
+  T->>M: detections
+  M->>M: shift boxes by drone motion, match entities, open/close visits
+  M->>RT: arrivals and moves
+  RT-->>DB: "unusual for the hour" insight (no alert)
+  M->>R: observations with dwell, visit count, registered?
+  R->>R: context and owner feedback may hold a rule back
+  R->>A: rule hits
+  A->>A: dedupe or escalate, reason, one action, drone command
+  A->>DB: frame, detections, events, alerts
+  DB->>DB: every 10 frames, a short note; run summary from the notes
+```
+
+1. **Frame arrives:** a text description or detector boxes, with zone, altitude, battery and state.
+2. **Perception:** the frame becomes typed detections.
+3. **Telemetry check:** a drone in trouble is flagged even on an empty frame.
+4. **Memory:** each detection is matched to an entity; arrivals, returns, moves and departures are logged.
+5. **Routine check:** arrivals that are rare for this zone and hour become insights.
+6. **Rules:** observations are tested against the twelve rules.
+7. **Alert manager:** a hit opens or updates one alert per subject.
+8. **Analyst and response:** reason, one action, a drone command, optionally a phone alert.
+9. **Index and notes:** everything is written at once; rolling notes keep summary cost flat.
+10. **Answers:** Ask searches only this index and cites frames.
+
+### Four ways in
+
+| Path | Steps |
+|---|---|
+| Saved runs | scenario YAML → `build.py` runs the agent → seed DB, run files, metrics → console replays them instantly |
+| Your video | browser samples frames → YOLOv8n (VisDrone) in WebAssembly → small JPEGs + boxes to `POST /api/video/jobs` → same agent → run kept for two hours |
+| Live on the server | Replay → "Live on the server" → `GET /api/stream/{scenario}` → one frame per tick → server-sent event → map, log and alerts update |
+| Questions | Ask → Gemini or Groq picks tools (`search_frames`, `list_alerts`, `search_entities`, `list_unusual`, …) → answer cites frames; no key → rule-based router |
+
+### Stack, all free
+
+| Layer | Choice | Why |
+|---|---|---|
+| Agent | Python 3.11, Pydantic, YAML rules | Readable, testable, no framework lock-in |
+| Language models | Gemini and Groq free tiers, OpenAI-compatible client | Fallback chain and a response cache; works with no key |
+| Vision | YOLOv8n fine-tuned on VisDrone, ONNX Runtime Web; COCO-SSD | Runs in the visitor's browser, so the server needs no GPU |
+| Storage | SQLite + FTS5 | One file, full-text search, sub-millisecond queries at this scale |
+| API | FastAPI, server-sent events, slowapi | Streaming without websockets; rate limits for a shared demo |
+| Dashboard | React, Vite, Framer Motion, three.js | Saved runs are static files, so it works while the server wakes |
+| Hosting | Render free tier (Docker), GitHub Actions | Tests and an evaluation gate on every push |
 
 ## Run it locally (5 minutes)
 
@@ -26,7 +170,7 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-api.txt
 cp .env.example .env            # optional: add free Gemini / Groq keys
 python scripts/build.py         # runs all scenarios, writes db/seed.sqlite + web/public/data + metrics
-python -m pytest -q             # 39 tests
+python -m pytest -q             # 65 tests
 cd web && npm ci && npm run build && cd ..
 uvicorn api.main:app --port 8000   # open http://localhost:8000
 ```
@@ -104,15 +248,18 @@ YOLO decides what is there; the caption adds colour, make and action; both becom
 
 | Mode | Set | Precision | Recall | F1 | False alerts / hour |
 |---|---|---|---|---|---|
-| Vigil (memory + rules) | development (7) | 1.00 | 1.00 | 1.00 | 0.00 |
-| Vigil | **held-out (2)** | 0.75 | 1.00 | **0.86** | 0.15 |
-| Same rules, no memory | development | 0.42 | 0.79 | 0.55 | 0.88 |
-| Vigil without typo repair | development | 1.00 | 0.93 | 0.96 | 0.00 |
+| Vigil (memory + rules) | development (8) | 1.00 | 1.00 | 1.00 | 0.00 |
+| Vigil | **held-out (5)** | 1.00 | 1.00 | **1.00** | 0.00 |
+| Same rules, no memory | development | 0.41 | 0.80 | 0.55 | 0.99 |
+| Same rules, no memory | held-out | 0.33 | 0.40 | 0.36 | 0.41 |
+| Vigil without typo repair | development | 1.00 | 0.93 | 0.97 | 0.00 |
 
-The development scenarios were written alongside the rules, so read 1.00 as a regression check.
-The held-out scenarios were written afterwards and exposed a real weakness: a courier waiting at
-the gate at 22:51 is flagged as loitering, because the rules cannot see that a delivery van is
-parked there.
+The development scenarios were written alongside the rules, so read 1.00 there as a regression check.
+The first held-out set was written separately and exposed a real weakness (held-out F1 0.91): a courier
+waiting at the gate at 22:51 was flagged as loitering, because the rules could not see the delivery van.
+A context rule fixed it, and a second held-out set checks both sides, including a "courier" with no van
+who must still alert. Thirteen scenarios is a small test set; per-scenario results are in the console
+under Evaluation.
 
 ## What else is in it
 - **Three-way experiment:** `python scripts/build.py --llm` scores rules-with-memory, the hybrid
@@ -164,11 +311,15 @@ parked there.
 
 ## Layout
 ```
-agent/        schemas, perception (regex + LLM), telemetry, tracker, rules, alerts, analyst,
-              memory (summaries), index (SQLite), evaluate, qa (tools, agent, fallback), pipeline
-api/          FastAPI: read API, sandbox (live injection), Q&A, serves the built dashboard
-config/       property.yaml, rules.yaml, prompts/
-scenarios/    9 scenarios with ground truth (2 held-out)
-scripts/      build.py, video_ingest.py, check_providers.py
-web/          React + Vite + Framer Motion + three.js dashboard
+agent/        schemas, perception (regex + LLM), telemetry, tracker (memory), rules, alerts, analyst,
+              response (drone commands), routine, feedback, memory (summaries), index (SQLite),
+              evaluate, llm_only, semantic, video, notify, qa (tools, agent, fallback), pipeline
+api/          FastAPI: read API, live stream (SSE), sandbox, video jobs, feedback, Q&A; serves the dashboard
+config/       property.yaml, rules.yaml, routine.yaml + learned baseline, prompts/, eval history
+scenarios/    14 runs: 8 development, 5 held-out with ground truth, 1 real VisDrone sequence
+scripts/      build.py, learn_routine.py, train_visdrone.py, visdrone.py, scale_test.py,
+              video_ingest.py, import_upload.py, check_providers.py
+notebooks/    full VisDrone training on a free Kaggle or Colab GPU
+tests/        65 tests: agent, API, live stream, feedback, routine, VisDrone tracking
+web/          React + Vite + Framer Motion + three.js dashboard; detector models in public/models
 ```
