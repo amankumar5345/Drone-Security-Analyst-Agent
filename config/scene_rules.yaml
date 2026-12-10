@@ -96,6 +96,27 @@ rules:
     text: "Possible weapon ({kind}) at {area}, {t}."
     why: "The detector has seen a {kind} in {frames} frames in a row. Detectors confuse tools with weapons, so check the frame."
     recommendation: "Check the frame from {zone} before acting."
+  - id: V_INTRUSION_SIGN
+    category: security
+    severity: MEDIUM
+    obj_class: other
+    text: "{Kind} seen at {area}, {t}: a possible sign of intrusion."
+    why: "The watch-list detector has seen a {kind} in {frames} frames in a row. Ladders, rope, cutters, masks, damaged fences, open gates and other drones often come before a break-in; it may also be harmless."
+    recommendation: "Check the frame from {zone} and whether anyone is using it."
+  - id: V_HAZARD
+    category: safety
+    severity: MEDIUM
+    obj_class: other
+    text: "{Kind} at {area}, {t}: a possible hazard."
+    why: "The watch-list detector has seen a {kind} in {frames} frames in a row. Gas cylinders, fuel cans, barrels, fallen trees and debris can block a route or start a fire."
+    recommendation: "Check the frame from {zone}; report it if it is out of place."
+  - id: V_EMERGENCY
+    category: safety
+    severity: MEDIUM
+    obj_class: vehicle
+    text: "{Kind} at {area}, {t}."
+    why: "The watch-list detector has seen a {kind} in {frames} frames in a row: something may already be happening here."
+    recommendation: "Keep {zone} in view and keep the drone clear of the emergency services."
   - id: V_ANIMAL
     category: security
     severity: LOW

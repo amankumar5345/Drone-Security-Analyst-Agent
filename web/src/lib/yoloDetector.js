@@ -13,10 +13,21 @@ export async function yoloModes() {
 const MODELS = {
   "yolo-visdrone": { path: "/models/yolo-visdrone", label: "the drone-trained detector (about 12 MB" },
   "yolo-coco": { path: "/models/yolo-coco", label: "the everyday-objects detector (about 13 MB" },
+  "yolo-world": { path: "/models/yolo-world", label: "the watch-list detector (about 51 MB" },
 };
+
+// Is the watch-list detector installed? (scripts/export_watchlist.py writes it)
+let worldMeta;
+export async function watchList() {
+  if (worldMeta === undefined) {
+    try { const r = await fetch("/models/yolo-world/meta.json"); worldMeta = r.ok ? await r.json() : null; } catch { worldMeta = null; }
+  }
+  return worldMeta;
+}
 const loadingByKey = {};
 
-// key: "yolo-visdrone" (people and vehicles seen from above) or "yolo-coco" (80 everyday object types)
+// key: "yolo-visdrone" (people and vehicles seen from above), "yolo-coco" (80 everyday object types)
+// or "yolo-world" (the watch list in config/watchlist.yaml, found by name)
 export function loadYolo(onStatus, key = "yolo-visdrone") {
   const m = MODELS[key] || MODELS["yolo-visdrone"];
   if (!loadingByKey[key]) {
@@ -100,7 +111,9 @@ export async function detectYolo(det, canvas, { mode = "fast", iouThr = 0.5, max
     if (keep.some((x) => x.k === c.k && iou(x.box, c.box) > iouThr)) continue;
     keep.push(c);
   }
-  return keep.map((c) => {
+  // open-vocabulary models: a threshold per name, and everyday words that are only there to absorb boxes
+  const ignore = new Set(meta.ignore || []);
+  return keep.filter((c) => !ignore.has(meta.names[c.k]) && c.score >= (meta.class_conf?.[meta.names[c.k]] ?? conf)).map((c) => {
     const [x, y, w, h] = c.box.map((z) => Math.round(z));
     return { class: MAP[meta.names[c.k]] || meta.names[c.k], raw_class: meta.names[c.k], score: Math.round(c.score * 100) / 100,
       bbox: [Math.max(0, x), Math.max(0, y), w, h] };

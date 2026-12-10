@@ -17,7 +17,31 @@ import { vehicleColour } from "./videoAnalyze";
 
 const VEHICLES = new Set(["car", "truck", "bus", "motorcycle", "bicycle", "van", "train", "boat", "airplane", "tricycle"]);
 const ANIMALS = new Set(["dog", "cat", "horse", "cow", "sheep", "bird", "elephant", "bear", "zebra", "giraffe"]);
-export const groupOf = (c) => (c === "person" ? "person" : VEHICLES.has(c) ? "vehicle" : ANIMALS.has(c) ? "animal" : "object");
+export const groupOf = (c, classOf) => {
+  if (c === "person") return "person";
+  if (VEHICLES.has(c)) return "vehicle";
+  if (ANIMALS.has(c)) return "animal";
+  const k = classOf?.[c];                       // the watch list says how each of its own names is tracked
+  return k === "vehicle" || k === "animal" ? k : "object";
+};
+
+// share of box a (x, y, w, h) that lies inside box b
+function cover(a, b) {
+  const x1 = Math.max(a[0], b[0]), y1 = Math.max(a[1], b[1]);
+  const x2 = Math.min(a[0] + a[2], b[0] + b[2]), y2 = Math.min(a[1] + a[3], b[1] + b[3]);
+  return (Math.max(0, x2 - x1) * Math.max(0, y2 - y1)) / Math.max(1e-6, a[2] * a[3]);
+}
+
+/* "Both": the drone-trained model for people and vehicles, the second model for everything else.
+   A second-model box sitting on a vehicle the first one found is that vehicle under another name
+   (an open-vocabulary model calls a car seen from above a "boat"), so it is dropped; bags and other
+   carried things may overlap people and are kept. */
+const DRONE_CLASSES = new Set(["person", "car", "truck", "bus", "motorcycle", "bicycle", "van", "tricycle"]);   // what the first model finds
+export function mergeBoth(primary, more, classOf) {
+  const cars = primary.filter((d) => d.class !== "person" && DRONE_CLASSES.has(d.class)).map((d) => d.bbox);
+  return primary.concat(more.filter((d) => !DRONE_CLASSES.has(d.class)
+    && (classOf?.[d.class] === "package" || !cars.some((c) => cover(d.bbox, c) > 0.6 || cover(c, d.bbox) > 0.6))));
+}
 const CAP_W = 1280, THUMB_W = 512;
 
 function linker() {
@@ -77,6 +101,9 @@ export function runEngine(opts) {
   let lastSent = -Infinity, lastLook = -Infinity, lookBlockedUntil = 0, prevThumb = null, inFlight = 0;
   const size = opts.det.meta.live_imgsz || 640;
   const times = [];
+  // the second model (the 51 MB watch list) runs every other pass; its boxes carry over in between
+  const extraEvery = opts.extraEvery ?? 2;
+  let pass = 0, lastMore = [];
 
   (async () => {
     while (alive) {
@@ -91,13 +118,14 @@ export function runEngine(opts) {
         raw = await detectYolo(opts.det, canvas, { size, mode: "fast" });
         if (opts.extra) {
           // "both": the drone-trained model for people and vehicles, the everyday model for everything else
-          const more = await detectYolo(opts.extra, canvas, { size: opts.extra.meta.live_imgsz || 640, mode: "fast" });
-          raw = raw.concat(more.filter((d) => d.class !== "person" && !VEHICLES.has(d.class)));
+          if (pass % extraEvery === 0) lastMore = await detectYolo(opts.extra, canvas, { size: opts.extra.meta.live_imgsz || 640, mode: "fast" });
+          raw = mergeBoth(raw, lastMore, opts.extra.meta.class_of);
         }
       } catch { await new Promise((r) => setTimeout(r, 300)); continue; }
       if (!alive) break;
+      pass++;
       const boxes = link(raw.map((d) => ({
-        label: d.class, group: groupOf(d.class), score: d.score,
+        label: d.class, group: groupOf(d.class, opts.extra?.meta.class_of), score: d.score,
         x: d.bbox[0] / canvas.width, y: d.bbox[1] / canvas.height, w: d.bbox[2] / canvas.width, h: d.bbox[3] / canvas.height,
         px: d.bbox,
       })));

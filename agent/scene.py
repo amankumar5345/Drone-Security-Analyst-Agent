@@ -26,7 +26,7 @@ from functools import lru_cache
 
 import yaml
 
-from agent import index
+from agent import index, watchlist
 from agent.alerts import AlertManager
 from agent.config import CONFIG_DIR, Property
 from agent.response import command_for
@@ -429,6 +429,11 @@ class SceneSession:
             kind = (o.det.subtype or "").lower()
             if ent.obj_class == "other" and kind in WEAPONS and len(tr.points) >= 2:
                 hit("V_WEAPON", f"V_WEAPON|{ent.entity_id}", ts, ent, o.zone, frame_id, t_s, kind=kind, frames=len(tr.points))
+            # watch-list finds that matter: signs of intrusion, hazards, emergency vehicles (two frames in a row)
+            w = watchlist.lookup(kind)
+            if w and w["alert"] in ("V_INTRUSION_SIGN", "V_HAZARD", "V_EMERGENCY") and len(tr.points) >= 2:
+                hit(w["alert"], f"{w['alert']}|{kind}", ts, ent, o.zone, frame_id, t_s, kind=kind, Kind=kind.capitalize(),
+                    frames=len(tr.points))
             if ent.obj_class == "animal" and len(tr.points) >= 2:
                 st = self._hit("V_ANIMAL", f"V_ANIMAL|{kind or 'animal'}", ts, ent, o.zone, frame_id, t_s, kind=kind or "animal",
                                frames=len(tr.points))

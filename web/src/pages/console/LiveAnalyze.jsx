@@ -10,7 +10,7 @@ import { Link } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { API, api, useData } from "../../lib/data";
 import { sevColor } from "../../lib/format";
-import { loadYolo } from "../../lib/yoloDetector";
+import { loadYolo, watchList } from "../../lib/yoloDetector";
 import { runEngine } from "../../lib/liveEngine";
 import { boxesAt } from "../../lib/liveTrace";
 import { saveVideo } from "../../lib/videoStore";
@@ -44,6 +44,8 @@ export default function LiveAnalyze({ clip = null, defaults = null, embedded = f
   const online = health.state === "online";
   const vision = !!health.data?.vision;
   const [source, setSource] = useState("file");
+  const [watch, setWatch] = useState(0);                // how many names the watch-list detector knows
+  useEffect(() => { watchList().then((m) => setWatch(m ? m.names.length - (m.ignore?.length || 0) : 0)); }, []);
   const [file, setFile] = useState(clip);
   const [stream, setStream] = useState(null);
   const [preview, setPreview] = useState(null);         // still image for drawing areas on a live source
@@ -64,6 +66,10 @@ export default function LiveAnalyze({ clip = null, defaults = null, embedded = f
   const [aspect, setAspect] = useState(16 / 9);          // the overlay must have the video's exact shape
   const fit = (e) => { const v = e.currentTarget; if (v.videoWidth) setAspect(v.videoWidth / v.videoHeight); };
   const stopEngine = useRef(null);
+  // seconds per detector pass, measured: the hidden copy must stay further ahead than one pass, and a
+  // box may be drawn from a pass up to about one pass away (slow computers get a longer lead)
+  const perPass = useRef(1);
+  const lead_s = () => Math.min(6, Math.max(0.8, perPass.current * 2.2));
   const settle = useRef(null);
   const starting = useRef(false);
   const t0 = useRef(0);
@@ -133,7 +139,7 @@ export default function LiveAnalyze({ clip = null, defaults = null, embedded = f
     try {
       const status = (m) => setNow((n) => ({ ...n, status: m }));
       det = await loadYolo(status, opts.detector === "both" ? "yolo-visdrone" : opts.detector);
-      if (opts.detector === "both") extra = await loadYolo(status, "yolo-coco");
+      if (opts.detector === "both") extra = await loadYolo(status, (await watchList()) ? "yolo-world" : "yolo-coco");
     } catch { return setErr("The detector could not load. Check your connection and try again."); }
     const w = v.videoWidth || 1280, h = v.videoHeight || 720;
     let s;
@@ -149,7 +155,7 @@ export default function LiveAnalyze({ clip = null, defaults = null, embedded = f
     setPhase("running");
     t0.current = performance.now();
     if (source === "file") {
-      v.currentTime = 0; lead.current.currentTime = 0.8;
+      v.currentTime = 0; lead.current.currentTime = lead_s();
       await Promise.all([v.play(), lead.current.play()]).catch(() => {});
     }
     const isFile = source === "file";
@@ -162,7 +168,8 @@ export default function LiveAnalyze({ clip = null, defaults = null, embedded = f
       visionOn: () => s.vision && opts.vision,
       visionEvery: Math.max(6, Math.ceil(60 / Math.max(1, s.vision_per_minute)) + 1),
       onPass: (p) => {
-        passes.current = [...passes.current.filter((x) => x.t > p.t - 4), { t: p.t, boxes: p.boxes }];
+        passes.current = [...passes.current.filter((x) => x.t > p.t - 4 - 2 * perPass.current), { t: p.t, boxes: p.boxes }];
+        if (p.rate) perPass.current = 1 / p.rate;
         const counts = {};
         for (const b of p.boxes) counts[b.label] = (counts[b.label] || 0) + 1;
         setNow((n) => ({ ...n, rate: p.rate, counts, status: null }));
@@ -220,7 +227,7 @@ export default function LiveAnalyze({ clip = null, defaults = null, embedded = f
       const v = show.current, c = canvas.current;
       if (v && c) {
         const t = isFile ? v.currentTime : (performance.now() - t0.current) / 1000;
-        if (isFile && !v.paused && Math.abs(lead.current.currentTime - (v.currentTime + 0.8)) > 0.4) lead.current.currentTime = v.currentTime + 0.8;
+        if (isFile && !v.paused && Math.abs(lead.current.currentTime - (v.currentTime + lead_s())) > 0.4 + perPass.current) lead.current.currentTime = v.currentTime + lead_s();
         reveal(isFile ? t : Infinity);
         setNow((n) => (Math.abs(n.t - t) > 0.2 ? { ...n, t } : n));
         const W = c.clientWidth, H = c.clientHeight, dpr = window.devicePixelRatio || 1;
@@ -228,7 +235,7 @@ export default function LiveAnalyze({ clip = null, defaults = null, embedded = f
         const g = c.getContext("2d");
         g.setTransform(dpr, 0, 0, dpr, 0, 0);
         g.clearRect(0, 0, W, H);
-        const boxes = isFile ? boxesAt(passes.current, t, 0.9) : (passes.current[passes.current.length - 1]?.boxes || []);
+        const boxes = isFile ? boxesAt(passes.current, t, Math.max(0.9, perPass.current * 1.3)) : (passes.current[passes.current.length - 1]?.boxes || []);
         const many = boxes.length > 18;
         g.font = "600 11px Schibsted Grotesk, system-ui, sans-serif";
         for (const b of boxes) {
@@ -299,7 +306,7 @@ export default function LiveAnalyze({ clip = null, defaults = null, embedded = f
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
             <label className="field"><span>Detector</span>
               <select className="select" value={opts.detector} onChange={(e) => setOpts({ ...opts, detector: e.target.value })}>
-                <option value="both">Both: drone-trained for people and vehicles, plus 80 everyday object types (slower)</option>
+                <option value="both">{watch ? `Both: drone-trained for people and vehicles, plus the watch list (${watch} things by name; slower)` : "Both: drone-trained for people and vehicles, plus 80 everyday object types (slower)"}</option>
                 <option value="yolo-visdrone">Drone view only: small people and vehicles from above (fastest)</option>
                 <option value="yolo-coco">Everyday objects only: 80 types, for ground-level footage</option>
               </select>
@@ -412,7 +419,7 @@ export default function LiveAnalyze({ clip = null, defaults = null, embedded = f
           </div>
           <p className="label" style={{ margin: "0 0 6px" }}>Agent log</p>
           <ul className="log live-log">
-            {feed.events.length === 0 ? <li className="small muted">The log fills in as things happen.</li> : feed.events.map((e) => (
+            {feed.events.length === 0 ? <li className="small muted" style={{ display: "block" }}>The log fills in as things happen.</li> : feed.events.map((e) => (
               <li key={e.event_id} className={["SCENE", "SEEN", "VISION"].includes(e.kind) ? "unusual" : e.kind === "SUMMARY" ? "summary" : e.kind === "DRONE" ? "held" : undefined}>
                 <span className="t">{mmss(e.at)}</span><span><span className="small muted">{KIND[e.kind] || e.kind}. </span>{e.log_text}</span>
               </li>

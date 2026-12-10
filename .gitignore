@@ -10,3 +10,7 @@ data/video/*.mp4
 data/VisDrone*/
 web/public/ort/
 /runs/
+
+# CLIP text model downloaded by scripts/export_watchlist.py
+/weights/
+*.pt

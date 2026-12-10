@@ -14,6 +14,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from agent import watchlist
 from agent.cache import JsonlCache
 from agent.config import env, load_property
 from agent.perception import regex
@@ -37,7 +38,8 @@ SCENE_EXTRA = {"backpack": ("package", "backpack"), "handbag": ("package", "bag"
                "airplane": ("vehicle", "aircraft"), "train": ("vehicle", "train"), "boat": ("vehicle", "boat"),
                "sheep": ("animal", "sheep"), "elephant": ("animal", "elephant"), "bear": ("animal", "bear"),
                "zebra": ("animal", "zebra"), "giraffe": ("animal", "giraffe")}
-WEAPONS = {"knife", "baseball bat", "scissors"}
+# knives and bats from the 80-class model, plus every name in the watch list's weapons group
+WEAPONS = {"knife", "baseball bat", "scissors"} | {n for n, v in watchlist.items().items() if v["alert"] == "V_WEAPON"}
 # fixtures and furniture: drawn live in the browser, but not tracked or logged by the agent
 SCENE_IGNORE = {"bench", "chair", "potted plant", "traffic light", "fire hydrant", "stop sign", "parking meter",
                 "tv", "dining table", "couch", "bed", "toilet", "sink", "refrigerator", "oven", "microwave", "clock",
@@ -58,9 +60,16 @@ def map_coco(raw: list[dict], zone: str, min_score: float = 0.5, objects: bool =
         name, score = r.get("class"), float(r.get("score", 0))
         if score < min_score:
             continue
-        if objects and name in SCENE_IGNORE:
+        # a name on the watch list (and not one of the standard people/vehicle classes) is tracked the way
+        # the list says, even if the 80-class model's noisy version of it is normally ignored
+        w = watchlist.lookup(name) if objects and (name not in COCO_MAP or COCO_MAP[name][0] is None) else None
+        if w and not w["report"]:
             continue
-        if objects and (name in SCENE_EXTRA or name not in COCO_MAP):
+        if objects and name in SCENE_IGNORE and not w:
+            continue
+        if w:
+            cls, sub = w["class"], name
+        elif objects and (name in SCENE_EXTRA or name not in COCO_MAP):
             cls, sub = SCENE_EXTRA.get(name, ("other", name))
         elif name not in COCO_MAP:
             continue

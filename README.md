@@ -19,10 +19,10 @@ server takes about a minute to wake). The same explanation, with a clickable dia
 | The brief asks for | Vigil | Where |
 |---|---|---|
 | Process telemetry and video frames | Simulated patrols (text + telemetry) and real video (file, camera, screen) | `scenarios/`, `agent/pipeline.py`, `agent/scene.py`, `web/src/lib/liveEngine.js` |
-| Identify objects and events, log with context | Two in-browser YOLOv8n detectors, a vision-language model, memory across frames → *"Blue Ford F150 spotted at garage, 12:00"*, *"0:16 In view: 27 vehicles (2 moving, 22 parked); 11 people"* | `agent/tracker.py`, `agent/vision.py` |
-| Security alerts from predefined rules | 12 house rules and 16 footage rules in YAML, plus rules you write in plain English | `config/rules.yaml`, `config/scene_rules.yaml`, `agent/custom_rules.py` |
+| Identify objects and events, log with context | In-browser detectors (people and vehicles from above, plus a watch list of 73 things found by name), a vision-language model, memory across frames → *"Blue Ford F150 spotted at garage, 12:00"*, *"0:16 In view: 27 vehicles (2 moving, 22 parked); 11 people"* | `agent/tracker.py`, `agent/vision.py` |
+| Security alerts from predefined rules | 12 house rules and 19 footage rules in YAML, plus rules you write in plain English | `config/rules.yaml`, `config/scene_rules.yaml`, `agent/custom_rules.py` |
 | Frame-by-frame index, query by time or object | SQLite + FTS5; filters, meaning search and follow-up questions | `agent/index.py`, `GET /api/runs/{id}/frames?object=truck` |
-| Tests | 101 tests (agent, footage engine, vision contract, API, live sessions) and an evaluation gate in CI | `tests/`, `.github/workflows/ci.yml` |
+| Tests | 103 tests (agent, footage engine, vision contract, API, live sessions) and an evaluation gate in CI | `tests/`, `.github/workflows/ci.yml` |
 | AI-generated component | the rules engine, generated from the YAML spec and then corrected | `agent/rules.py`, `PROMPTS.md` |
 | Dashboard (optional) | Live video, replay (recorded or live again), map, alerts, visitors, index, Ask, rules, evaluation | `web/` |
 | One-sentence summary (optional) | every run | `agent/memory.py`, `agent/scene.py` |
@@ -38,7 +38,7 @@ Two engines share the same memory, alert manager, response and index. The **hous
 flowchart LR
   subgraph BR["In the browser"]
     SRC["Video file, camera<br/>or shared screen"]
-    DET["Two YOLOv8n detectors<br/>drone-trained + 80 classes<br/>ONNX Runtime Web"]
+    DET["Detectors, ONNX Runtime Web<br/>drone-trained YOLOv8n<br/>+ watch list (YOLO-World)"]
     MOT["Drone motion estimate<br/>pan, zoom, cut"]
     SRC --> DET
     SRC --> MOT
@@ -53,7 +53,7 @@ flowchart LR
     VIS["Vision model<br/>Gemini Flash, fallbacks, Groq<br/>agent/vision.py"]
     subgraph ENG["Agent engines (agent/)"]
       direction TB
-      SC["Footage engine<br/>ground-plane map, areas<br/>16 footage rules"]
+      SC["Footage engine<br/>ground-plane map, areas<br/>19 footage rules"]
       HS["House engine<br/>perception, telemetry<br/>12 house rules + context"]
       MEM["Memory<br/>entities, visits, dwell"]
       AM["Alert manager<br/>dedupe, escalate, resolve"]
@@ -106,7 +106,7 @@ flowchart LR
 
 | Part | What it does | Where |
 |---|---|---|
-| Detectors | A YOLOv8n fine-tuned on VisDrone (small people and vehicles from above) and the standard 80-class YOLOv8n (animals, bags, knives, bicycles…), run in the browser on the full-resolution frame. "Both" merges them. | `web/src/lib/yoloDetector.js`, `web/public/models/` |
+| Detectors | A YOLOv8n fine-tuned on VisDrone (small people and vehicles from above) and the **watch list**: an open-vocabulary YOLO-World model taught 73 things by name (weapons, tools, ladders, bags, animals, unusual vehicles…). "Both" merges them; the standard 80-class YOLOv8n is the fallback. All run in the browser. | `web/src/lib/yoloDetector.js`, `config/watchlist.yaml`, `web/public/models/` |
 | Drone motion | A coarse-to-fine image alignment between frames: pan, zoom or a cut to a new view. | `web/src/lib/motion.js` |
 | Live session | About once a second: boxes, a 512 px frame, the motion and the picture's brightness go to the agent, which answers with log lines and alerts at once. | `web/src/lib/liveEngine.js`, `/api/live/{id}/frames` |
 | Vision model | Every few seconds a keyframe: a one-sentence scene description, boxes for anything the detectors can't name, events from a fixed list. A busy model is retried, then older Flash models and Groq. | `agent/vision.py`, `/api/live/{id}/look` |
@@ -180,7 +180,7 @@ at any altitude or zoom:
 | Kind | Rules |
 |---|---|
 | People | loitering (20 s within 1.5 body heights), running, several people running at once, a person lying still where people normally appear upright (possible fall), gatherings (counted only in areas wholly in view), very large crowds, movement after hours (only when the recording time is known) |
-| Objects and vehicles | a bag or suitcase left with nobody near, a knife or bat seen in consecutive frames, animals (wild ones raised higher), a vehicle that stopped after driving |
+| Objects and vehicles | a bag or suitcase left with nobody near, a possible weapon (gun, rifle, knife, machete, axe, crowbar, sledgehammer, bat, chainsaw), signs of intrusion (ladder, rope, bolt cutters, balaclava, mask, broken window, damaged fence, open gate, another drone), hazards (gas cylinder, fuel can, barrel, fallen tree, debris, garbage pile), emergency vehicles, animals (wild ones raised higher), a vehicle that stopped after driving; each object alert needs two frames in a row |
 | Your areas | a person in a restricted area, a vehicle stopped in a no-parking area, anything entering a watch area |
 | The footage | poor visibility (too dark or flat for 3 s) |
 | Vision model | fire, smoke, weapon, fight, fall, crash, medical emergency, flood, climbing, trespass, vandalism, theft, suspicious object, crowd panic, hazard, wildlife, each with its own severity |
@@ -190,6 +190,37 @@ what the drone did ("panned right", "switched to a new view"), and every ten sec
 as *"In view: 27 vehicles (2 moving, 22 stopped or parked, 3 just arrived); 11 people (3 walking or
 moving, 4 standing still, 4 just arrived)."* A downloaded clip's file date is the download time, so the
 recording time starts as "not known" and no after-hours alert is raised unless you set it.
+
+## The watch list: detecting more than people and vehicles
+
+A fixed-class detector only knows its classes, and the standard 80 were learned from ground-level photos,
+so seen from above it finds little besides cars and people. Vigil adds an **open-vocabulary** detector,
+YOLO-World (YOLOv8s-worldv2), given a list of names in `config/watchlist.yaml`:
+
+| Group | Names | What the agent does |
+|---|---|---|
+| Weapons | gun, rifle, knife, machete, axe, crowbar, sledgehammer, baseball bat, chainsaw | possible-weapon alert |
+| Intrusion | ladder, rope, bolt cutters, balaclava, face mask, broken window, damaged fence, open gate, drone | sign-of-intrusion alert |
+| Hazards | gas cylinder, fuel can, oil barrel, fallen tree, debris, garbage pile, tire, cable | hazard alert |
+| Emergency | ambulance, police car, fire truck | emergency-vehicle alert |
+| Bags | backpack, suitcase, duffel bag, handbag, cardboard box, package, plastic bag, trash bag | tracked; unattended-bag rule |
+| Animals | dog, cat, cow, horse, goat, monkey, snake, bird, wild boar, deer | tracked; animal rule |
+| Vehicles | boat, tractor, excavator, crane, forklift, airplane, helicopter, train, scooter, skateboard, shopping cart, wheelbarrow | tracked like vehicles |
+| Objects | tent, traffic cone, barrier, camera, tripod, pallet, umbrella, fire extinguisher, tool box, helmet, flashlight, shovel, hammer, wheelchair | tracked and logged |
+
+`python scripts/export_watchlist.py` bakes the names into the model (their CLIP text embeddings, so the
+browser needs no text model) and exports it to ONNX (51 MB, downloaded once and cached). What testing showed:
+
+- **Seen from above it needs the everyday words too.** Without "car", "van" or "bicycle" in its list, it
+  called cars "boat", "police car" or "spray paint can". The list therefore includes such words; the app
+  drops their boxes (the drone-trained detector already covers them), and in "Both" mode any watch-list box
+  sitting on a vehicle the drone detector found is dropped too. Each group has its own threshold.
+- **On 300 VisDrone validation images**, after those fixes, it found umbrellas, backpacks, handbags,
+  traffic cones, bags, a tent and a ladder, with no weapon, hazard or emergency false alarms.
+- **It cannot see fire or smoke:** on 90 fire photos it found none at any score, with any vocabulary. Fire
+  has no fixed shape. Fire, smoke and floods come from the vision model instead, and are not in the list.
+- **Speed:** it runs on every other detector pass, its boxes carried over in between. On a 2-core test
+  machine "Both" went from 0.4 to 0.8 passes a second; laptops are typically several times faster.
 
 ## Drone-trained detector
 
@@ -253,7 +284,7 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-api.txt
 cp .env.example .env            # optional: free Gemini / Groq keys
 python scripts/build.py         # runs all scenarios: db/seed.sqlite, web/public/data, metrics
-python -m pytest -q             # 101 tests
+python -m pytest -q             # 103 tests
 cd web && npm ci && npm run build && cd ..
 uvicorn api.main:app --port 8000   # open http://localhost:8000
 ```
@@ -309,7 +340,8 @@ explanations; outputs are cached in `cache/*.jsonl`, so rebuilding costs no API 
   one session and only by clothing; no faces, no number plates.
 - **Every model step has a fallback.** No key: the parser, fact templates and the query router; answers say
   which produced them.
-- **Limits:** a browser cannot open a drone's RTMP/RTSP feed directly (share the controller's screen instead);
+- **Limits:** the watch list only finds names on its list, from above some look alike (a bin and a can),
+  and it cannot see fire; a browser cannot open a drone's RTMP/RTSP feed directly (share the controller's screen instead);
   live camera and screen boxes trail the picture by one detector pass; the vision model looks every few
   seconds and can be wrong; positions on the footage map come from image motion, not GPS; the free server
   keeps footage for a day and loses it on restart.
@@ -324,12 +356,12 @@ agent/        pipeline (house engine), scene (footage engine), vision, tracker (
               index (SQLite), qa/ (tools, agent, fallback), video, evaluate, llm_only, semantic, notify
 api/          FastAPI: live sessions, recent runs, read API, stream (SSE), sandbox, rules, feedback, Q&A;
               serves the dashboard
-config/       property, house rules, footage rules, routine + learned baseline, prompts
+config/       property, house rules, footage rules, watch list, routine + learned baseline, prompts
 scenarios/    14 runs: 8 development, 5 held-out with ground truth, 1 real VisDrone sequence
-scripts/      build, train_visdrone, visdrone, import_detector, import_upload, learn_routine, scale_test,
+scripts/      build, export_watchlist, train_visdrone, visdrone, import_detector, import_upload, learn_routine, scale_test,
               video_ingest, check_providers
 notebooks/    full VisDrone training on a free Kaggle or Colab GPU
-tests/        101 tests
+tests/        103 tests
 web/          React + Vite dashboard; src/lib holds the detectors, live engine, motion and tracing;
-              public/models holds the two ONNX detectors
+              public/models holds the ONNX detectors (drone-trained, watch list, 80-class fallback)
 ```

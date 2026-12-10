@@ -1,0 +1,63 @@
+# The watch list: everything the open-vocabulary detector (YOLO-World) looks for, by name, on top of
+# the drone-trained detector's people and vehicles. One source for two things:
+#   - scripts/export_watchlist.py teaches the model these names and exports it for the browser;
+#   - the agent (agent/watchlist.py) uses the groups to name, track and alert on what it finds.
+# After editing the items, run: python scripts/export_watchlist.py   (then push; the app picks it up)
+#
+# Each group: class  = how the agent tracks it (other, package, animal, vehicle)
+#             alert  = the footage rule it raises after two frames in a row (none: logged only)
+#             conf   = minimum score for this group (open-vocabulary scores run lower than fixed-class ones)
+#             report = false: the name is only there so common things get their own word (the "absorb" group)
+
+# Fire and smoke are not here: tested on 90 fire photos, YOLO-World found none at any score (fire has
+# no fixed shape). The vision model reports fire, smoke, floods and situations instead.
+
+groups:
+  weapons:
+    class: other
+    alert: V_WEAPON
+    conf: 0.35
+    items: [gun, rifle, knife, machete, axe, crowbar, sledgehammer, baseball bat, chainsaw]
+  intrusion:
+    class: other
+    alert: V_INTRUSION_SIGN
+    conf: 0.4
+    items: [ladder, rope, bolt cutters, balaclava, face mask, broken window, damaged fence,
+            open gate, drone]
+  hazards:
+    class: other
+    alert: V_HAZARD
+    conf: 0.45
+    items: [gas cylinder, fuel can, oil barrel, fallen tree, debris, garbage pile, tire, cable]
+  emergency:
+    class: vehicle
+    alert: V_EMERGENCY
+    conf: 0.55
+    items: [ambulance, police car, fire truck]
+  bags:
+    class: package
+    conf: 0.25
+    items: [backpack, suitcase, duffel bag, handbag, cardboard box, package, plastic bag, trash bag]
+  animals:
+    class: animal
+    conf: 0.3
+    items: [dog, cat, cow, horse, goat, monkey, snake, bird, wild boar, deer]
+  vehicles:
+    class: vehicle
+    conf: 0.4
+    items: [boat, tractor, excavator, crane, forklift, airplane, helicopter, train, scooter, skateboard,
+            shopping cart, wheelbarrow]
+  objects:
+    class: other
+    conf: 0.3
+    items: [tent, traffic cone, barrier, camera, tripod, pallet, umbrella, fire extinguisher, tool box, helmet,
+            flashlight, shovel, hammer, wheelchair]
+  absorb:
+    # Seen from above, an open-vocabulary model labels a car with the nearest word it knows ("boat",
+    # "police car"). Giving it the everyday words stops that; these boxes are dropped, because the
+    # drone-trained detector already finds people and vehicles.
+    class: other
+    report: false
+    conf: 0.3
+    items: [person, car, van, truck, bus, motorcycle, bicycle, tricycle, trash bin, bench, street lamp,
+            traffic light, road sign, tree, building, window, door, fence]

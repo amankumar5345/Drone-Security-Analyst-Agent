@@ -162,3 +162,34 @@ def test_vision_retries_a_busy_model_then_falls_back(monkeypatch):
     monkeypatch.setattr(vision.time, "sleep", lambda s: None)
     out = vision.look("data:image/jpeg;base64,xx")
     assert calls == ["new-flash", "new-flash", "old-flash"] and out["model"] == "gemini:old-flash" and out["scene"] == "A road."
+
+
+def obj(name, x, y, w=14, h=14, score=0.5):
+    return {"class": name, "score": score, "bbox": [x, y, w, h]}
+
+
+def test_watch_list_finds_are_tracked_and_alert_on_what_matters():
+    s = SceneSession("t-watch", "yard", 512, 288, T0, clock_known=False)
+    for i in range(4):
+        s.process(i, float(i), [car(300, 200), obj("ladder", 100, 60, 10, 40), obj("gun", 200, 100, 8, 4),
+                                obj("ambulance", 400, 60, 30, 16), obj("umbrella", 40, 200), obj("tree", 10, 10, 60, 60)], None, None)
+    b = s.finish()
+    rules = {a["rule_id"]: a["text"] for a in b["alerts"]}
+    assert rules["V_INTRUSION_SIGN"].startswith("Ladder seen at")
+    assert "gun" in rules["V_WEAPON"] and rules["V_EMERGENCY"].startswith("Ambulance at")
+    labels = {e["label"] for e in b["entities"]}
+    assert any(lb.startswith("Umbrella") for lb in labels) and not any("ree" in lb for lb in labels)   # "tree" only absorbs boxes
+    assert sum(1 for e in b["entities"] if e["obj_class"] == "vehicle") == 2                            # the car and the ambulance
+
+
+def test_watch_list_config_matches_the_model():
+    import json
+    from pathlib import Path
+    from agent import watchlist
+    meta = Path(__file__).resolve().parent.parent / "web" / "public" / "models" / "yolo-world" / "meta.json"
+    if not meta.exists():
+        return
+    m = json.loads(meta.read_text())
+    assert m["names"] == watchlist.names(), "config/watchlist.yaml changed: run python scripts/export_watchlist.py"
+    assert set(m["ignore"]) == {n for n, v in watchlist.items().items() if not v["report"]}
+    assert "fire" not in m["names"]          # fire and smoke come from the vision model (YOLO-World cannot see them)
