@@ -284,9 +284,13 @@ watch), and choose the clock time (used only for after-hours alerts).
   Logs describe this video in video time ("0:40 Silver car #4 has been stopped at Zebra crossing for 32 s",
   "The drone panned right", "13 vehicles and 5 people came into view"), and the agent estimates the
   camera tilt (from how vehicle size changes down the frame), height or zoom changes and separate views.
-- **In the console:** Replay plays your real clip with the agent's boxes gliding between analysed
-  frames (or steps through the frames if the clip isn't on this device), next to the mosaic map with
-  tracks, your areas, alerts, the drone's current view and its path. Overview, Alerts, the frame index
+- **In the console:** Replay plays your real clip with every object traced live by the detector in your
+  browser. Boxes stay on their objects: detection runs on a hidden copy of the clip playing about a second
+  ahead, each result is stored with the exact video time of its frame, and the visible video draws the
+  passes just before and after the frame on screen, interpolated per object, with short trails
+  (`web/src/lib/liveTrace.js`). The analysed frames run alongside as photos with the agent's boxes; without
+  the clip on the device, the main view shows those frames. Below: the mosaic map with tracks, your areas,
+  alerts, the drone's current view and its path. Overview, Alerts, the frame index
   and the incident report use the same map and areas. Positions are estimates from image motion, not GPS.
 
 The saved run "Real footage: the gateway car park" is a VisDrone sequence processed the same way, with

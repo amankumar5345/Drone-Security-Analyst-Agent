@@ -44,9 +44,9 @@ export function tilesFor(w, h, [cols, rows], overlap = 0.2) {
 }
 
 // One pass of the model over a region of the canvas; boxes come back in canvas pixels.
-async function runRegion(det, canvas, [rx, ry, rw, rh], conf) {
+async function runRegion(det, canvas, [rx, ry, rw, rh], conf, size) {
   const { ort, session, meta } = det;
-  const S = meta.imgsz;
+  const S = size || meta.imgsz;          // the exported model accepts any size (meta.dynamic)
   const scale = Math.min(S / rw, S / rh);
   const nw = Math.round(rw * scale), nh = Math.round(rh * scale);
   const px = Math.floor((S - nw) / 2), py = Math.floor((S - nh) / 2);
@@ -77,14 +77,15 @@ async function runRegion(det, canvas, [rx, ry, rw, rh], conf) {
 /* Detect on the whole frame, plus overlapping tiles when the model's meta.json asks for them
    (tiles let a 640 px model see small objects at closer to their real size). Size, tiles and
    threshold come from the sweep on the VisDrone validation images. */
-export async function detectYolo(det, canvas, { mode = "fast", iouThr = 0.5, maxDet = 300 } = {}) {
+export async function detectYolo(det, canvas, { mode = "fast", iouThr = 0.5, maxDet = 300, size = null, conf: confOverride = null } = {}) {
   const { meta } = det;
   const m = meta.modes?.[mode] || meta.modes?.fast || { tiles: meta.tiles, conf: meta.conf };
-  const conf = m.conf ?? 0.3;
+  const conf = confOverride ?? m.conf ?? 0.3;
+  const sz = size && meta.dynamic ? size : null;
   const regions = [[0, 0, canvas.width, canvas.height]];
   if (m.tiles) regions.push(...tilesFor(canvas.width, canvas.height, m.tiles));
   const cand = [];
-  for (const r of regions) cand.push(...(await runRegion(det, canvas, r, conf)));
+  for (const r of regions) cand.push(...(await runRegion(det, canvas, r, conf, sz)));
   cand.sort((p, q) => q.score - p.score);
   const keep = [];
   for (const c of cand) {

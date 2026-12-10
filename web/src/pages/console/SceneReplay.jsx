@@ -1,32 +1,170 @@
-/* Replay for real footage. Plays your original clip (kept in this browser) in real time, or the
-   analysed frames one after another if the clip is not on this device, with the agent's boxes on
-   top. Boxes glide between analysed frames when it is the same object. The map built from the
-   video, the log and the alerts follow the playhead. */
+/* Replay for real footage.
+
+   Main panel: your original clip (kept in this browser) playing in real time, with every person and
+   vehicle traced live by the detector running in your browser. Boxes stay on their objects because
+   detection runs on a copy of the clip that plays slightly ahead, and each box is drawn on the
+   frame it was found in (lib/liveTrace.js). Without the clip on this device, the main panel shows
+   the analysed frames themselves, one per second, with the agent's boxes exactly in place.
+   Side panel: the analysed frames as photos, with the agent's boxes.
+   Below: the map built from the video, the agent's log and its alerts, all following the playhead. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { mediaUrl, useData } from "../../lib/data";
+import { useData } from "../../lib/data";
 import { sevColor } from "../../lib/format";
 import { loadVideo } from "../../lib/videoStore";
+import { boxesAt, detectFrame, makeTracker, trailsAt } from "../../lib/liveTrace";
+import { detectYolo, loadYolo } from "../../lib/yoloDetector";
 import SceneMap, { eventTime, frameTimes } from "../../components/SceneMap";
-import { DetChips, Sev, useToasts } from "../../components/ui";
+import { DetChips, FrameImage, Sev, useToasts } from "../../components/ui";
 import { IconBack, IconPause, IconPlay } from "../../components/Icons";
 
 const KIND = { DRONE: "Drone", ARRIVALS: "Arrived", FIRST_SEEN: "Arrived", EXITED: "Left", DWELL: "Stayed", MOVED: "Moving",
   UNUSUAL: "Unusual", HELD_BACK: "Held back" };
+const COLOR = { person: "#ec5528", vehicle: "#e2b93b" };
 export const mmss = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, "0")}`;
 
-function boxesAt(run, times, k, t) {
-  const f = run.frames[k];
-  const next = run.frames[k + 1];
-  const cut = run.scene.frames[k + 1]?.segment !== run.scene.frames[k]?.segment;
-  const a = next && !cut ? Math.min(1, Math.max(0, (t - times[k]) / Math.max(0.01, times[k + 1] - times[k]))) : 0;
-  const after = next ? Object.fromEntries(next.detections.filter((d) => d.entity_id).map((d) => [d.entity_id, d])) : {};
-  return f.detections.filter((d) => d.bbox).map((d) => {
-    const n = d.entity_id && after[d.entity_id];
-    const b = n && n.bbox && a > 0 ? d.bbox.map((v, i) => v + (n.bbox[i] - v) * a) : d.bbox;
-    return { ...d, bbox: b };
-  });
+/* The live-traced video. Reports its time through onTime; seeks arrive through seekTo. */
+function TracedVideo({ src, playing, speed, seekTo, onTime, onEnded, trace }) {
+  const show = useRef(null), lead = useRef(null), canvas = useRef(null);
+  const passes = useRef([]);
+  const tracker = useRef(makeTracker());
+  const lag = useRef(1.2);
+  const [status, setStatus] = useState("Loading the detector");
+  const [rate, setRate] = useState(null);
+
+  // keep the hidden copy `lag` seconds ahead of the visible one
+  const syncLead = (force) => {
+    const s = show.current, l = lead.current;
+    if (!s || !l || !isFinite(s.duration)) return;
+    const want = Math.min(s.duration, s.currentTime + lag.current);
+    if (force || Math.abs(l.currentTime - want) > 0.35) l.currentTime = want;
+  };
+
+  useEffect(() => {
+    const s = show.current, l = lead.current;
+    if (!s || !l) return;
+    s.playbackRate = l.playbackRate = speed;
+    if (playing) { syncLead(true); s.play().catch(() => {}); l.play().catch(() => {}); }
+    else { s.pause(); l.pause(); }
+  }, [playing, speed]); // eslint-disable-line
+
+  useEffect(() => {
+    if (seekTo == null || !show.current) return;
+    show.current.currentTime = seekTo.t;
+    passes.current = [];
+    tracker.current = makeTracker();
+    syncLead(true);
+  }, [seekTo]); // eslint-disable-line
+
+  // detection loop: on the leading copy while playing, on the visible frame when paused
+  useEffect(() => {
+    if (!trace) return;
+    let alive = true;
+    (async () => {
+      let det;
+      try { det = await loadYolo((m) => setStatus(m)); } catch { setStatus("The detector could not load, so the video plays without tracing"); return; }
+      const size = det.meta.live_imgsz || 640;
+      setStatus(null);
+      const times = [];
+      while (alive) {
+        const l = lead.current, s = show.current;
+        if (!l || !s || l.readyState < 2 || s.readyState < 2) { await new Promise((r) => setTimeout(r, 100)); continue; }
+        const near = passes.current.some((p) => Math.abs(p.t - s.currentTime) < 0.2);
+        if (s.paused && near) { await new Promise((r) => setTimeout(r, 150)); continue; }
+        const src = s.paused ? s : l;
+        const t = src.currentTime;
+        const t0 = performance.now();
+        const boxes = tracker.current(await detectFrame(det, detectYolo, src, size));
+        if (!alive) break;
+        const ms = performance.now() - t0;
+        if (src === l && Math.abs(l.currentTime - t) > 0.6) continue;     // the copy jumped during detection
+        passes.current = [...passes.current.filter((p) => p.t > s.currentTime - 3 && Math.abs(p.t - t) > 0.05), { t, boxes }]
+          .sort((a, b) => a.t - b.t);
+        times.push(ms); if (times.length > 8) times.shift();
+        const avg = times.reduce((a, b) => a + b, 0) / times.length;
+        setRate(1000 / avg);
+        // stay ahead by more than one detection, so every frame on screen has a pass after it too
+        lag.current = Math.min(3, Math.max(1.0, (avg / 1000) * speed * 2.2));
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    })();
+    return () => { alive = false; };
+  }, [trace, speed]);
+
+  // draw loop on the visible video
+  useEffect(() => {
+    let raf;
+    const draw = () => {
+      const s = show.current, c = canvas.current;
+      if (s && c) {
+        onTime(s.currentTime);
+        if (!s.paused) syncLead(false);
+        const W = c.clientWidth, H = c.clientHeight, dpr = window.devicePixelRatio || 1;
+        if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+        const g = c.getContext("2d");
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+        g.clearRect(0, 0, W, H);
+        if (trace) {
+          const m = s.currentTime;
+          g.lineWidth = 2;
+          for (const tr of trailsAt(passes.current, m)) {
+            g.strokeStyle = COLOR[tr.cls]; g.globalAlpha = 0.7;
+            g.beginPath();
+            tr.pts.forEach(([, x, y, sz], i) => {
+              const p = tr.pts[i - 1];
+              // never draw a jump longer than the object could move between passes
+              if (i && Math.hypot((x - p[1]) * W, (y - p[2]) * H) <= Math.max(sz * W, sz * H) * 1.5) g.lineTo(x * W, y * H);
+              else g.moveTo(x * W, y * H);
+            });
+            g.stroke();
+          }
+          g.globalAlpha = 1;
+          const boxes = boxesAt(passes.current, m);
+          g.lineWidth = boxes.length > 20 ? 1.3 : 2;
+          for (const b of boxes) {
+            g.strokeStyle = COLOR[b.cls];
+            g.strokeRect(b.x * W, b.y * H, b.w * W, b.h * H);
+          }
+        }
+      }
+      raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, [trace]); // eslint-disable-line
+
+  return (
+    <>
+      <video ref={show} src={src} muted playsInline onEnded={onEnded}
+        onLoadedMetadata={(e) => { if (seekTo) e.currentTarget.currentTime = seekTo.t; }} />
+      <video ref={lead} src={src} muted playsInline aria-hidden="true" style={{ display: "none" }} />
+      <canvas ref={canvas} className="scene-boxes" aria-hidden="true" />
+      {trace && (status || rate) && (
+        <span className="trace-status">{status || `Tracing live in your browser, ${rate >= 1 ? rate.toFixed(1) : rate.toFixed(2)} passes a second`}</span>
+      )}
+    </>
+  );
+}
+
+function FrameStrip({ run, k, onPick }) {
+  const box = useRef(null);
+  useEffect(() => {                       // keep the current frame in view, scrolling the strip only
+    const b = box.current, el = b?.querySelector(`[data-k="${k}"]`);
+    if (!b || !el) return;
+    const top = el.offsetTop - b.offsetTop;
+    if (top < b.scrollTop || top + el.offsetHeight > b.scrollTop + b.clientHeight) b.scrollTo({ top: Math.max(0, top - 8), behavior: "smooth" });
+  }, [k]);
+  return (
+    <div className="frame-strip" ref={box} aria-label="Analysed frames">
+      {run.frames.map((f, i) => (
+        <button key={f.frame_id} data-k={i} className={`strip-item${i === k ? " on" : ""}`} onClick={() => onPick(i)}>
+          {f.image_url && <FrameImage src={f.image_url} dets={f.detections} alt={f.description} />}
+          <span className="small"><b>{mmss(f.t_s ?? i)}</b> {f.detections.length} objects</span>
+        </button>
+      ))}
+    </div>
+  );
 }
 
 export default function SceneReplay({ run }) {
@@ -34,15 +172,16 @@ export default function SceneReplay({ run }) {
   const sc = run.scene;
   const times = useMemo(() => frameTimes(run), [run]);
   const duration = (times[times.length - 1] || 0) + (sc.interval_s || 1);
-  const [t, setT] = useState(() => {
-    const at = Number(new URLSearchParams(window.location.search).get("at"));
-    return at > 0 && at < times.length ? times[at] : 0;
-  });
-  const [playing, setPlaying] = useState(() => !new URLSearchParams(window.location.search).get("at"));
+  const atParam = Number(new URLSearchParams(window.location.search).get("at"));
+  const start = atParam > 0 && atParam < times.length ? times[atParam] : 0;
+  const [t, setT] = useState(start);
+  const [playing, setPlaying] = useState(() => !(atParam > 0));
   const [clip, setClip] = useState(undefined);         // undefined: checking, null: not on this device
+  const [trace, setTrace] = useState(true);
+  const [seekTo, setSeekTo] = useState(() => (start ? { t: start } : null));
   const [push, toasts] = useToasts();
-  const video = useRef(null);
   const prevT = useRef(0);
+  const speed = [0.5, 1, 2].includes(prefs.speed) ? prefs.speed : 1;
 
   useEffect(() => {
     let url = null, alive = true;
@@ -53,18 +192,13 @@ export default function SceneReplay({ run }) {
     return () => { alive = false; if (url) URL.revokeObjectURL(url); };
   }, [run.run_id]);
 
-  // clock: the real video drives time when we have it; otherwise a steady real-time clock
+  // without the clip: a steady real-time clock steps through the analysed frames
   useEffect(() => {
-    if (!playing) { video.current?.pause(); return; }
+    if (clip !== null || !playing) return;
     let raf, last = performance.now();
-    if (clip && video.current) {
-      video.current.playbackRate = prefs.speed;
-      video.current.play().catch(() => setPlaying(false));
-    }
     const tick = (now) => {
-      if (clip && video.current) setT(video.current.currentTime);
-      else setT((x) => {
-        const n = x + ((now - last) / 1000) * prefs.speed;
+      setT((x) => {
+        const n = x + ((now - last) / 1000) * speed;
         if (n >= duration) { setPlaying(false); return duration; }
         return n;
       });
@@ -73,18 +207,16 @@ export default function SceneReplay({ run }) {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing, clip, prefs.speed, duration]);
+  }, [playing, clip, speed, duration]);
 
   const seek = (x) => {
     const v = Math.max(0, Math.min(duration, x));
-    setT(v); prevT.current = v;
-    if (video.current) video.current.currentTime = v;
+    setT(v); prevT.current = v; setSeekTo({ t: v });
   };
 
   let k = 0;
   for (let i = 0; i < times.length; i++) if (times[i] <= t + 1e-6) k = i;
   const frame = run.frames[k];
-  const boxes = boxesAt(run, times, k, t);
   const events = useMemo(() => run.events.map((e) => ({ ...e, at: eventTime(run, e.ts) })), [run]);
   const alerts = useMemo(() => run.alerts.map((a) => ({ ...a, at: eventTime(run, a.first_ts) })), [run]);
   const past = events.filter((e) => e.at <= t + 0.01).reverse().slice(0, 60);
@@ -100,33 +232,29 @@ export default function SceneReplay({ run }) {
   }, [t]); // eslint-disable-line
 
   const W = sc.width, H = sc.height;
-  const busy = boxes.length > 14;
   return (
     <div className="page">
       <div className="page-head">
         <div>
           <h1 className="d-2">Replay</h1>
-          <p className="lede">Your footage as the agent saw it: every object it followed, the map it built from the video, and what it logged and flagged, moment by moment.</p>
+          <p className="lede">Your footage as the agent saw it: the video with every object traced, the frames it analysed, the map it built, and what it logged and flagged.</p>
         </div>
       </div>
 
-      <div className="scene-replay">
+      <div className="scene-top">
         <div>
           <div className="scene-media" style={{ aspectRatio: `${W} / ${H}` }}>
             {clip ? (
-              <video ref={video} src={clip} muted playsInline onEnded={() => setPlaying(false)}
-                onLoadedMetadata={(e) => { e.currentTarget.currentTime = t; }} />
-            ) : frame?.image_url ? (
-              <img src={mediaUrl(frame.image_url)} alt={frame.description} />
+              <TracedVideo src={clip} playing={playing} speed={speed} seekTo={seekTo} trace={trace}
+                onTime={setT} onEnded={() => setPlaying(false)} />
+            ) : clip === null && frame?.image_url ? (
+              <AnimatePresence initial={false}>
+                <motion.div key={frame.frame_id} initial={{ opacity: 0.4 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }}
+                  className="scene-still">
+                  <FrameImage src={frame.image_url} dets={frame.detections} alt={frame.description} style={{ borderRadius: 0 }} />
+                </motion.div>
+              </AnimatePresence>
             ) : <div className="skel" style={{ position: "absolute", inset: 0 }} />}
-            <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="scene-boxes" aria-hidden="true">
-              {boxes.map((d, i) => (
-                <g key={d.entity_id || i} className={d.obj_class}>
-                  <rect x={d.bbox[0]} y={d.bbox[1]} width={d.bbox[2]} height={d.bbox[3]} strokeWidth={busy ? 1.2 : 1.8} />
-                  {!busy && <text x={d.bbox[0]} y={d.bbox[1] - 3}>{(run.entities.find((e) => e.entity_id === d.entity_id)?.label || d.obj_class).replace(/^(\w+) /, "$1 ")}</text>}
-                </g>
-              ))}
-            </svg>
             <span className="scene-clock">{mmss(t)} / {mmss(duration)}</span>
           </div>
           <div className="controls">
@@ -135,8 +263,13 @@ export default function SceneReplay({ run }) {
               {playing ? <><IconPause size={16} /> Pause</> : <><IconPlay size={16} /> {t >= duration - 0.05 ? "Play again" : "Play"}</>}
             </button>
             <div className="speed" role="group" aria-label="Speed">
-              {[1, 2, 4].map((s) => <button key={s} className={prefs.speed === s ? "on" : ""} onClick={() => setPref("speed", s)}>{s}x</button>)}
+              {[0.5, 1, 2].map((s) => <button key={s} className={speed === s ? "on" : ""} onClick={() => setPref("speed", s)}>{s}x</button>)}
             </div>
+            {clip && (
+              <label className="small" style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+                <input type="checkbox" checked={trace} onChange={(e) => setTrace(e.target.checked)} /> Trace objects
+              </label>
+            )}
             <span className="small muted" style={{ marginLeft: "auto" }}>
               {clip ? "Your original clip, from this browser" : clip === null ? `The ${run.frames.length} analysed frames, one every ${sc.interval_s || 1} s` : ""}
             </span>
@@ -152,24 +285,29 @@ export default function SceneReplay({ run }) {
             {alerts.map((a) => <span key={a.alert_id} className="atick" title={a.text} style={{ left: `${(a.at / duration) * 100}%`, background: sevColor(a.severity) }} />)}
             <span className="head" style={{ left: `${(t / duration) * 100}%` }} />
           </div>
-          {clip === null && (
-            <p className="small muted" style={{ marginTop: 10 }}>The original clip is not stored on this device, so the replay steps through the analysed frames.
-              Upload it again from this browser to replay the full video.</p>
-          )}
+          <p className="small muted" style={{ marginTop: 10 }}>
+            {clip === null
+              ? "The original clip is not stored on this device, so the main view shows the analysed frames. Upload the clip again from this browser to replay the full video with live tracing."
+              : "Boxes on the video are traced live by the detector in your browser and stay on their objects. The numbered objects, logs and alerts come from the agent’s analysis of the frames on the right."}
+          </p>
         </div>
+        <aside>
+          <p className="label" style={{ margin: "0 0 8px" }}>Frames the agent analysed</p>
+          <FrameStrip run={run} k={k} onPick={(i) => { seek(times[i]); setPlaying(false); }} />
+        </aside>
+      </div>
 
-        <div style={{ display: "grid", gap: 16, alignContent: "start" }}>
-          <SceneMap run={run} t={t} onSeek={seek} />
-          <div className="frame-card">
-            <div className="clock">{mmss(t)} <span className="small muted" style={{ fontFamily: "var(--text)" }}>into the clip, {frame?.ts?.slice(11, 19)} on the clock</span></div>
-            <p className="desc" style={{ fontSize: 18 }}>{frame?.description}</p>
-            <DetChips dets={frame?.detections || []} />
-            <div className="tele">
-              <div><span className="num word" style={{ fontSize: 16 }}>{droneNow ? droneNow.log_text.replace(/^The drone /, "").replace(/\.$/, "") : "held its view"}</span><span className="small muted">Drone</span></div>
-              <div><span className="num word" style={{ fontSize: 16 }}>{sc.view.tilt.split(":")[0]}</span><span className="small muted">Camera</span></div>
-              <div><span className="num">{(sc.frames[k]?.scale || 1).toFixed(2)}×</span><span className="small muted">Ground per pixel vs start</span></div>
-              <div><span className="num">{sc.frames[k]?.segment + 1} / {sc.view.views}</span><span className="small muted">View</span></div>
-            </div>
+      <div className="scene-replay" style={{ marginTop: 28 }}>
+        <SceneMap run={run} t={t} onSeek={seek} />
+        <div className="frame-card">
+          <div className="clock">{mmss(t)} <span className="small muted" style={{ fontFamily: "var(--text)" }}>into the clip, {frame?.ts?.slice(11, 19)} on the clock</span></div>
+          <p className="desc" style={{ fontSize: 18 }}>{frame?.description}</p>
+          <DetChips dets={frame?.detections || []} />
+          <div className="tele">
+            <div><span className="num word" style={{ fontSize: 16 }}>{droneNow ? droneNow.log_text.replace(/^The drone /, "").replace(/\.$/, "") : "held its view"}</span><span className="small muted">Drone</span></div>
+            <div><span className="num word" style={{ fontSize: 16 }}>{sc.view.tilt.split(":")[0]}</span><span className="small muted">Camera</span></div>
+            <div><span className="num">{(sc.frames[k]?.scale || 1).toFixed(2)}×</span><span className="small muted">Ground per pixel vs start</span></div>
+            <div><span className="num">{(sc.frames[k]?.segment ?? 0) + 1} / {sc.view.views}</span><span className="small muted">View</span></div>
           </div>
         </div>
       </div>

@@ -33,5 +33,7 @@
    "recall": 0.576,
    "small_recall": 0.476
   }
- }
+ },
+ "dynamic": true,
+ "live_imgsz": 640
 }
