@@ -36,6 +36,26 @@ With keys in `.env`: `python scripts/check_providers.py`, then `python scripts/b
 adds LLM perception, LLM-written explanations and the hybrid evaluation mode. Outputs are
 cached in `cache/*.jsonl`, so re-running costs no API calls.
 
+## Real drone footage: VisDrone
+[VisDrone](https://github.com/VisDrone/VisDrone-Dataset) gives real aerial video with every object boxed and
+tracked by ID. Download **VisDrone2019-VID-val** (1.49 GB, Google Drive or Baidu link on that page), unzip into
+`data/`, then on a laptop:
+```bash
+python scripts/visdrone.py track-eval  --root data/VisDrone2019-VID-val   # memory: identity F1, switches; position vs attributes
+pip install ultralytics
+python scripts/visdrone.py detect-eval --root data/VisDrone2019-VID-val   # YOLOv8n precision/recall by object size
+python scripts/visdrone.py convert     --root data/VisDrone2019-VID-val --seq <name> --zone parking --start 14:00
+python scripts/build.py
+git add web/public/data scenarios && git commit -m "VisDrone results" && git push
+```
+- `track-eval` feeds the ground-truth boxes to the tracker, so it measures memory alone.
+- `detect-eval` shows how an off-the-shelf detector copes with small objects seen from above.
+- `convert` turns a sequence into a replayable run (frames, boxes, estimated vehicle colours), so
+  "show all truck events" works on real footage. Use a night `--start` on a quiet sequence to see
+  after-hours rules; on a busy road it would flag every car.
+- The dataset page states no licence; frames are research data. Check its terms before publishing
+  thumbnails, and credit VisDrone (Zhu et al., AISKYEYE).
+
 ## Upload any video (in the deployed app)
 Console → Real video → drop a clip, choose the zone the camera watches and the clock time.
 - **In the browser:** frames are sampled (one every 1–10 s, up to 60), COCO-SSD detects people,

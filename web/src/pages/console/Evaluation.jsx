@@ -84,6 +84,7 @@ export default function Evaluation() {
       </div>
 
       <ThreeWay metrics={metrics} />
+      <VisDrone />
       <Iterations history={metrics.history || []} />
       <Scale />
 
@@ -221,6 +222,70 @@ function Scale() {
       )}
       <p className="small muted" style={{ marginTop: 14 }}>The agent is per-property state, so scaling out means one worker per group of drones behind a queue; with deterministic perception one worker keeps up with roughly
         {" "}{Math.round(top.frames_per_second).toLocaleString()} drones sending a frame every second; with LLM perception the cached calls, not the agent, set the limit. LLM calls grow with alerts, not with frames.</p>
+    </section>
+  );
+}
+
+const pct = (v) => (v == null ? "–" : `${Math.round(v * 100)}%`);
+
+function VisDrone() {
+  const [d, setD] = useState(undefined);
+  useEffect(() => { fetch("/data/visdrone_eval.json").then((r) => (r.ok ? r.json() : null)).then(setD).catch(() => setD(null)); }, []);
+  if (d === undefined) return null;
+  const t = d?.tracking, det = d?.detection;
+  return (
+    <section className="sheet" style={{ marginTop: 44 }}>
+      <h2 className="d-3" style={{ margin: "0 0 6px" }}>Real drone footage: VisDrone</h2>
+      <p className="muted" style={{ margin: "0 0 16px", maxWidth: "78ch" }}>
+        VisDrone-VID is real aerial video with every vehicle and person boxed and given a persistent identity across frames.
+        That makes it possible to test the two things hand-written scenarios cannot: whether the agent’s memory keeps one identity per
+        real object, and how well an off-the-shelf detector sees from a drone.</p>
+      {!t && !det && (
+        <div className="empty" style={{ maxWidth: 860 }}>
+          <h3 className="d-4">Run once on a laptop to fill this in</h3>
+          <p className="muted" style={{ margin: 0 }}>Download VisDrone2019-VID-val (1.49 GB) from github.com/VisDrone/VisDrone-Dataset, unzip it into data/, then:</p>
+          <pre className="code">{`python scripts/visdrone.py track-eval  --root data/VisDrone2019-VID-val
+python scripts/visdrone.py detect-eval --root data/VisDrone2019-VID-val      # needs: pip install ultralytics
+python scripts/visdrone.py convert     --root data/VisDrone2019-VID-val --seq <sequence> --zone parking --start 23:40
+python scripts/build.py`}</pre>
+        </div>
+      )}
+      {t && (
+        <>
+          <h3 className="d-4" style={{ margin: "8px 0 6px" }}>Does memory keep one identity per real object?</h3>
+          <p className="small muted" style={{ margin: "0 0 10px" }}>Perception is replaced by the ground-truth boxes, so these numbers measure the tracker alone. {t.rows[0]?.sequences} sequences.</p>
+          <div style={{ overflowX: "auto" }}>
+            <table className="table">
+              <thead><tr><th>Tracker</th><th>Frames per second sampled</th><th>Real objects</th><th>Identities created</th><th>Identity switches</th><th>Coverage</th><th>Purity</th><th>Identity F1</th></tr></thead>
+              <tbody>
+                {t.rows.map((r) => (
+                  <tr key={r.tracker + r.sample_fps}>
+                    <td style={{ fontWeight: 600 }}>{r.tracker}</td><td>{r.sample_fps}</td><td>{r.real_objects.toLocaleString()}</td>
+                    <td>{r.identities.toLocaleString()}</td><td>{r.id_switches.toLocaleString()}</td>
+                    <td>{pct(r.coverage)}</td><td>{pct(r.purity)}</td><td className="num" style={{ fontSize: 18 }}>{pct(r.identity_f1)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="small muted">Coverage: share of each real object’s boxes that carry its main identity. Purity: share of each identity’s boxes that belong to one real object.</p>
+        </>
+      )}
+      {det && (
+        <>
+          <h3 className="d-4" style={{ margin: "22px 0 6px" }}>How well does a standard detector see from a drone?</h3>
+          <p className="small muted" style={{ margin: "0 0 10px" }}>{det.model} at {det.imgsz} px, confidence {det.conf}, match at IoU {det.iou}. Small means under 32 × 32 pixels.</p>
+          <table className="table">
+            <thead><tr><th>Objects</th><th>Precision</th><th>Recall</th><th>Found</th><th>Missed</th><th>False</th></tr></thead>
+            <tbody>
+              {Object.entries(det.rows).map(([k, r]) => (
+                <tr key={k}><td style={{ fontWeight: k === "all" ? 600 : 400 }}>{k.replace("/", ", ")}</td><td>{pct(r.precision)}</td><td>{pct(r.recall)}</td><td>{r.tp}</td><td>{r.fn}</td><td>{r.fp}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+      {(t || det) && <p className="small muted" style={{ marginTop: 10 }}>Data: {d.credit}. Used for evaluation; see the dataset’s terms before publishing frames.</p>}
     </section>
   );
 }

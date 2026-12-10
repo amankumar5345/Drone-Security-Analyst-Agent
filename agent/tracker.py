@@ -47,6 +47,8 @@ class Entity:
     dwell_emitted: set = field(default_factory=set)
     match_confidence: str = "high"
     last_action: str | None = None
+    last_bbox: list | None = None          # where it was in the last frame (video only)
+    last_bbox_ts: datetime | None = None
 
     @property
     def known(self) -> bool:
@@ -96,7 +98,11 @@ class Observation:
 
 class Tracker:
     def __init__(self, prop: Property, run_id: str, memory: bool = True,
-                 visit_gap_min: float = 5, person_session_min: float = 60):
+                 visit_gap_min: float = 5, person_session_min: float = 60, spatial: bool = True,
+                 spatial_gap_s: float = 40, out_of_view_s: float = 60):
+        self.spatial = spatial               # match video detections by position first
+        self.spatial_gap_s = spatial_gap_s   # how long a box can be missed and still be the same object
+        self.out_of_view_s = out_of_view_s   # unseen this long in video: it left the camera's view
         self.prop = prop
         self.run_id = run_id
         self.memory = memory
@@ -163,12 +169,47 @@ class Tracker:
             conf = "low"
         return best, conf
 
+    def _spatial_assign(self, dets: list[Detection], ts: datetime) -> dict[int, Entity]:
+        """Greedy nearest-box association, like a minimal SORT without a motion model.
+
+        Distance is centre offset divided by object size, and the allowed distance grows with the
+        time since the object was last seen, so slow-moving people and parked cars keep their identity.
+        """
+        cands = []
+        for di, det in enumerate(dets):
+            if not det.bbox or len(det.bbox) != 4:
+                continue
+            x, y, w, h = det.bbox
+            cx, cy = x + w / 2, y + h / 2
+            for ent in self.entities:
+                if ent.last_bbox is None or ent.obj_class != det.obj_class or self._score(ent, det) is None:
+                    continue
+                dt = (ts - ent.last_bbox_ts).total_seconds()
+                if dt <= 0 or dt > self.spatial_gap_s:
+                    continue
+                ex, ey, ew, eh = ent.last_bbox
+                size = max(w, h, ew, eh, 8)
+                d = ((cx - ex - ew / 2) ** 2 + (cy - ey - eh / 2) ** 2) ** 0.5 / size
+                if d <= min(3.0, 1.0 + 0.6 * dt):
+                    cands.append((d, di, ent))
+        cands.sort(key=lambda c: c[0])
+        out, taken = {}, set()
+        for d, di, ent in cands:
+            if di in out or ent.entity_id in taken:
+                continue
+            out[di] = ent
+            taken.add(ent.entity_id)
+        return out
+
     # -- main API --
     def sweep(self, ts: datetime) -> list[dict]:
         """Close visits of entities that have not been seen for longer than the visit gap."""
         out = []
         for ent in self.entities:
-            if ent.status == "present" and (ts - ent.last_seen).total_seconds() / 60 > self.gap_for(ent.obj_class):
+            if ent.status != "present":
+                continue
+            gone_min = (ts - ent.last_seen).total_seconds() / 60
+            if gone_min > self.gap_for(ent.obj_class) or (ent.last_bbox is not None and gone_min * 60 > self.out_of_view_s):
                 out.append(self._exit(ent, ent.last_seen))
         return out
 
@@ -183,8 +224,17 @@ class Tracker:
         obs: list[Observation] = []
         events: list[dict] = []
         used: set[str] = set()
-        for det in dets:
-            ent, conf = self._match(det, ts, used)
+        spatial = self._spatial_assign(dets, ts) if (self.memory and self.spatial) else {}
+        for di, det in enumerate(dets):
+            if di in spatial:
+                ent, conf = spatial[di], "high"
+            elif det.bbox and self.spatial and self.memory:
+                # A video object that was not found by position may only be re-identified with strong
+                # evidence (same colour and type, or same make): two plain "cars" are not the same car.
+                weak = {e.entity_id for e in self.entities if e.last_bbox is not None and (self._score(e, det) or 0) < 4}
+                ent, conf = self._match(det, ts, used | weak)
+            else:
+                ent, conf = self._match(det, ts, used)
             zone = det.zone
             is_new_visit = False
             if ent is None:
@@ -229,6 +279,8 @@ class Tracker:
             used.add(ent.entity_id)
             ent.last_seen = ts
             ent.last_action = det.action
+            if det.bbox and len(det.bbox) == 4:
+                ent.last_bbox, ent.last_bbox_ts = list(det.bbox), ts
             visit = ent.visits[-1]
             visit.frame_ids.append(frame_id)
             if zone and (not visit.zones or visit.zones[-1] != zone):

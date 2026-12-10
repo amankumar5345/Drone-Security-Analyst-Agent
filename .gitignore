@@ -7,3 +7,4 @@ web/dist/
 data/video/*.mp4
 *.sqlite-wal
 *.sqlite-shm
+data/VisDrone*/

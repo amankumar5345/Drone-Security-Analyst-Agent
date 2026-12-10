@@ -34,14 +34,14 @@ class AgentSession:
     """
 
     def __init__(self, run_id: str, scenario_id: str, title: str = "", conn=None, mode: str = "agent",
-                 use_llm: bool = False):
+                 use_llm: bool = False, spatial: bool = True):
         self.run_id, self.scenario_id, self.title, self.mode = run_id, scenario_id, title, mode
         self.conn = conn
         self.use_llm = use_llm
         self.prop = load_property()
         rules_cfg = load_rules()
         memory = mode != "baseline"
-        self.tracker = Tracker(self.prop, run_id, memory=memory)
+        self.tracker = Tracker(self.prop, run_id, memory=memory, spatial=spatial)
         self.telemetry = TelemetryMonitor(self.prop)
         self.rules = RulesEngine(self.prop, rules_cfg)
         self.alerts = AlertManager(run_id, rules_cfg, dedupe=memory)
