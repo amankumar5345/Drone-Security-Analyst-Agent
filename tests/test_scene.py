@@ -193,3 +193,39 @@ def test_watch_list_config_matches_the_model():
     assert m["names"] == watchlist.names(), "config/watchlist.yaml changed: run python scripts/export_watchlist.py"
     assert set(m["ignore"]) == {n for n, v in watchlist.items().items() if not v["report"]}
     assert "fire" not in m["names"]          # fire and smoke come from the vision model (YOLO-World cannot see them)
+
+
+def test_vision_rests_a_model_whose_quota_is_used_up(monkeypatch):
+    import pytest
+    from agent import vision
+
+    class Quota(Exception):
+        status_code = 429
+        def __init__(self, body):
+            super().__init__("rate limited")
+            self.body = body
+
+    calls = []
+
+    class Fake:
+        def __init__(self, model, body):
+            self.name, self.model, self.body, self.last_status, self.last_latency_ms = "gemini", model, body, "unused", None
+        def chat(self, msgs, **kw):
+            calls.append(self.model)
+            raise Quota(self.body)
+
+    fakes = [Fake("big-flash", {"error": {"details": [{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}}),
+             Fake("lite-flash", {"error": {"details": [{"retryDelay": "30s"}]}})]
+    monkeypatch.setattr(vision, "providers", lambda: fakes)
+    monkeypatch.setattr(vision.time, "sleep", lambda s: None)
+    vision._cool.clear()
+    with pytest.raises(vision.VisionWait) as w:
+        vision.look("data:image/jpeg;base64,xx")
+    assert calls == ["big-flash", "lite-flash"]               # no retry on a quota error, one try per model
+    assert 25 <= w.value.seconds <= 35                         # back when the per-minute one is free again
+    with pytest.raises(vision.VisionWait):
+        vision.look("data:image/jpeg;base64,xx")
+    assert calls == ["big-flash", "lite-flash"]               # resting models are not called again
+    st = {s["model"]: s["status"] for s in vision.status()}
+    assert "daily" in st["big-flash"] and "per-minute" in st["lite-flash"]
+    vision._cool.clear()

@@ -664,6 +664,11 @@ def live_look(request: Request, sid: str, body: LiveLook):
                                        "retry_in": wait}}, status_code=429)
     try:
         seen = vision.look(body.image, f"Frame at {int(body.t_s // 60)}:{int(body.t_s % 60):02d} of a drone video.")
+    except vision.VisionWait as w:                     # quotas used up: tell the browser when to look again
+        mins = int(w.seconds // 60)
+        when = f"in {mins // 60} h {mins % 60} min" if mins >= 60 else f"in {max(1, mins)} min" if mins else f"in {int(w.seconds)} s"
+        return JSONResponse({"error": {"code": "vision_quota", "message": f"Vision model resting ({w.why}); it looks again {when}.",
+                                       "retry_in": round(w.seconds)}}, status_code=429)
     except Exception as e:  # noqa: BLE001
         err("vision_failed", str(e)[:200], 502)
     with LOCK:

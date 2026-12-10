@@ -13,6 +13,9 @@ Configuration (server environment):
 """
 from __future__ import annotations
 
+import json
+import logging
+import re
 import threading
 import time
 
@@ -40,6 +43,7 @@ vehicles, animals, tools, bags, fire, debris, structures that matter). Report an
 actually see it in this frame; ordinary traffic and people walking are not events. Use "events": []
 when nothing is wrong. Never guess identities, faces or number plates."""
 
+log = logging.getLogger("vigil.vision")
 _lock = threading.Lock()
 _calls: list[float] = []
 
@@ -49,7 +53,8 @@ def providers() -> list[Provider]:
     gm = env("GEMINI_VISION_MODEL") or env("GEMINI_MODEL")
     if env("GEMINI_API_KEY") and gm:
         # the newest Flash model is often "overloaded" (503) on the free tier: fall back to older ones
-        extra = (env("GEMINI_VISION_FALLBACKS", "gemini-3.7-flash,gemini-2.5-flash") or "").split(",")
+        # (each model has its own free quota, so a used-up model does not stop the others)
+        extra = (env("GEMINI_VISION_FALLBACKS", "gemini-3.7-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite") or "").split(",")
         for m in [gm] + [x.strip() for x in extra if x.strip() and x.strip() != gm]:
             out.append(_provider("gemini", env("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/"),
                                  env("GEMINI_API_KEY"), m))
@@ -60,8 +65,38 @@ def providers() -> list[Provider]:
 
 
 _cache: dict[tuple, Provider] = {}
-_dead: dict[str, float] = {}          # model -> until when it is skipped (unknown model, bad request)
-RETRY = (429, 500, 502, 503, 504)
+_dead: dict[str, float] = {}          # model -> until when it is skipped (unknown model)
+_cool: dict[str, tuple[float, str]] = {}   # model -> (until, why): its quota is used up
+RETRY = (500, 502, 503, 504)          # busy: worth one retry. A 429 is a quota: retrying only spends more of it
+
+
+class VisionWait(Exception):
+    """Every vision model is resting (quota used up): try again in `seconds`."""
+    def __init__(self, seconds: float, why: str):
+        super().__init__(why)
+        self.seconds, self.why = max(5.0, seconds), why
+
+
+def _seconds_to_pacific_midnight() -> float:
+    """Gemini's free daily quotas reset at midnight Pacific time."""
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+    now = datetime.now(ZoneInfo("America/Los_Angeles"))
+    return ((now + timedelta(days=1)).replace(hour=0, minute=0, second=5, microsecond=0) - now).total_seconds()
+
+
+def _quota_wait(e: Exception) -> tuple[float, str]:
+    """How long a 429 says to wait, and whether it is the daily limit or the per-minute one."""
+    body = ""
+    try:
+        body = json.dumps(getattr(e, "body", None) or "") + (getattr(getattr(e, "response", None), "text", "") or "")
+    except Exception:  # noqa: BLE001
+        body = str(e)
+    body += str(e)
+    if re.search(r"PerDay|per day|daily", body, re.I):
+        return _seconds_to_pacific_midnight(), "daily free quota used up"
+    m = re.search(r'retryDelay"?\s*[:=]\s*"?(\d+(?:\.\d+)?)s', body) or re.search(r"retry in (\d+(?:\.\d+)?)\s*s", body, re.I)
+    return (float(m.group(1)) if m else 60.0), "per-minute free quota used up"
 
 
 def _provider(name, base, key, model) -> Provider:
@@ -72,7 +107,16 @@ def _provider(name, base, key, model) -> Provider:
 
 
 def status() -> list[dict]:
-    return [{"name": p.name, "model": p.model, "status": p.last_status, "latency_ms": p.last_latency_ms} for p in providers()]
+    now = time.time()
+    out = []
+    for p in providers():
+        st = p.last_status
+        if _cool.get(p.model, (0, ""))[0] > now:
+            st = f"resting {int((_cool[p.model][0] - now) / 60)} min: {_cool[p.model][1]}"
+        elif _dead.get(p.model, 0) > now:
+            st = "not available on this key (404)"
+        out.append({"name": p.name, "model": p.model, "status": st, "latency_ms": p.last_latency_ms})
+    return out
 
 
 def available() -> bool:
@@ -133,9 +177,11 @@ def look(image_data_url: str, context: str = "") -> dict:
             {"role": "user", "content": [{"type": "text", "text": context or "Frame from a drone video."},
                                          {"type": "image_url", "image_url": {"url": image_data_url}}]}]
     t0 = time.time()
+    tried = False
     for p in providers():
-        if _dead.get(p.model, 0) > time.time():
+        if _dead.get(p.model, 0) > time.time() or _cool.get(p.model, (0, ""))[0] > time.time():
             continue
+        tried = True
         for attempt in (1, 2):
             if time.time() - t0 > 40:                   # the browser is waiting; give up on this frame
                 break
@@ -146,11 +192,24 @@ def look(image_data_url: str, context: str = "") -> dict:
             except Exception as e:  # noqa: BLE001 — retry once if busy, then the next model
                 code = getattr(e, "status_code", None)
                 errors.append(f"{p.model}: {code or type(e).__name__}")
-                if code == 404:                         # no such model on this key: skip it for an hour
-                    _dead[p.model] = time.time() + 3600
+                if code == 404:                         # no such model on this key: skip it for six hours
+                    _dead[p.model] = time.time() + 6 * 3600
+                    break
+                if code == 429:                         # quota: rest this model until Google says, try the next
+                    wait, why = _quota_wait(e)
+                    _cool[p.model] = (time.time() + wait, why)
+                    p.last_status = f"429: {why}"
+                    log.warning("vision model %s: %s, resting %.0f s", p.model, why, wait)
                     break
                 if code in RETRY and attempt == 1:
                     time.sleep(1.5)
                     continue
                 break
-    raise RuntimeError("vision model unavailable (" + "; ".join(errors) + ")" if errors else "no vision model configured")
+    resting = [_cool[p.model] for p in providers() if _cool.get(p.model, (0, ""))[0] > time.time()]
+    usable = [p for p in providers() if _dead.get(p.model, 0) <= time.time() and _cool.get(p.model, (0, ""))[0] <= time.time()]
+    if resting and not usable:                          # every model is resting: say when to come back
+        until, why = min(resting)
+        raise VisionWait(until - time.time(), why if all(r[1] == why for r in resting) else "free quotas used up")
+    if not tried and not providers():
+        raise RuntimeError("no vision model configured")
+    raise RuntimeError("vision model unavailable (" + "; ".join(errors) + ")" if errors else "vision models not available on this key")
