@@ -1,5 +1,5 @@
 {
- "imgsz": 640,
+ "imgsz": 960,
  "names": [
   "pedestrian",
   "people",
@@ -12,5 +12,26 @@
   "bus",
   "motor"
  ],
- "source": "best.pt (10 epochs, 2,000 VisDrone-DET images)"
+ "source": "best.pt (10 epochs, 2,000 VisDrone-DET images, CPU)",
+ "tiles": null,
+ "conf": 0.2,
+ "modes": {
+  "fast": {
+   "tiles": null,
+   "conf": 0.2,
+   "f1": 0.591,
+   "recall": 0.5,
+   "small_recall": 0.376
+  },
+  "thorough": {
+   "tiles": [
+    2,
+    2
+   ],
+   "conf": 0.25,
+   "f1": 0.629,
+   "recall": 0.576,
+   "small_recall": 0.476
+  }
+ }
 }

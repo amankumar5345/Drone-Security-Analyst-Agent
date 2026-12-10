@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { api, cacheRun, isUploadRun, mediaUrl, useData, useRun } from "../../lib/data";
 import { grabFrame, loadDetector, markMotion, openVideo, planTimes, vehicleColour, VEHICLES } from "../../lib/videoAnalyze";
-import { detectYolo, loadYolo } from "../../lib/yoloDetector";
+import { detectYolo, loadYolo, yoloModes } from "../../lib/yoloDetector";
 import { sevColor } from "../../lib/format";
 import { DetChips, Empty, FrameImage, Sev } from "../../components/ui";
 
@@ -134,7 +134,9 @@ export default function Video() {
   const [params, setParams] = useSearchParams();
   const resultRun = isUploadRun(params.get("run")) ? params.get("run") : null;
   const [file, setFile] = useState(null);
-  const [opts, setOpts] = useState({ zone: "driveway", start: nowHHMM(), interval: 2, max: 60, name: "", detector: "yolo-visdrone" });
+  const [opts, setOpts] = useState({ zone: "driveway", start: nowHHMM(), interval: 2, max: 60, name: "", detector: "yolo-visdrone", detail: "fast" });
+  const [modes, setModes] = useState(null);
+  useEffect(() => { yoloModes().then(setModes); }, []);
   const [yoloReady, setYoloReady] = useState(null);
   useEffect(() => { fetch("/models/yolo-visdrone/meta.json").then((r) => setYoloReady(r.ok)).catch(() => setYoloReady(false)); }, []);
   useEffect(() => { if (yoloReady === false) setOpts((o) => ({ ...o, detector: "coco-ssd" })); }, [yoloReady]);
@@ -169,16 +171,17 @@ export default function Video() {
       let prev = null;
       for (let k = 0; k < times.length; k++) {
         if (cancel.current) return;
-        const canvas = await grabFrame(opened.video, times[k]);
+        const { full, thumb, scale } = await grabFrame(opened.video, times[k]);
         if (k === 0) setStage("detect");
         const loaded = await detectorP;
         const backend = loaded.backend;
-        const raw = useYolo ? await detectYolo(loaded, canvas) : await loaded.model.detect(canvas, 20, 0.45);
-        let dets = raw.map((d) => ({ class: d.class, score: Math.round(d.score * 100) / 100, bbox: d.bbox.map((v) => Math.round(v)),
-          color: VEHICLES.has(d.class) ? vehicleColour(canvas, d.bbox) : undefined }));
-        dets = markMotion(prev, dets, canvas.width);
+        const raw = useYolo ? await detectYolo(loaded, full, { mode: opts.detail }) : await loaded.model.detect(full, 20, 0.45);
+        // colour is read on the full frame; boxes are sent in the small copy's pixels
+        let dets = raw.map((d) => ({ class: d.class, score: Math.round(d.score * 100) / 100, bbox: d.bbox.map((v) => Math.round(v * scale)),
+          color: VEHICLES.has(d.class) ? vehicleColour(full, d.bbox) : undefined }));
+        dets = markMotion(prev, dets, thumb.width);
         prev = dets;
-        const image = canvas.toDataURL("image/jpeg", 0.72);
+        const image = thumb.toDataURL("image/jpeg", 0.72);
         frames.push({ t_s: times[k], image, detections: dets });
         setThumbs((t) => [...t, { image, dets }]);
         setDetail((d) => ({ ...d, detect: `Frame ${k + 1} of ${times.length}: ${dets.length} objects, ${useYolo ? "drone-trained YOLOv8n" : "COCO-SSD"} on ${backend === "webgl" ? "your graphics card" : "your processor"}` }));
@@ -253,6 +256,14 @@ export default function Video() {
                 <option value="coco-ssd">COCO-SSD (general purpose)</option>
               </select>
             </label>
+            {opts.detector === "yolo-visdrone" && modes?.thorough && (
+              <label className="field"><span>Detail</span>
+                <select className="select" value={opts.detail} onChange={(e) => setOpts({ ...opts, detail: e.target.value })}>
+                  <option value="fast">Fast: finds {Math.round(modes.fast.recall * 100)}% of objects</option>
+                  <option value="thorough">Thorough: finds {Math.round(modes.thorough.recall * 100)}%, about 5x slower</option>
+                </select>
+              </label>
+            )}
             <label className="field"><span>Name (optional)</span>
               <input className="input" value={opts.name} maxLength={80} placeholder="Driveway, Tuesday night" onChange={(e) => setOpts({ ...opts, name: e.target.value })} />
             </label>

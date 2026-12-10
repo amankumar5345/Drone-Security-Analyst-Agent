@@ -110,3 +110,32 @@ def test_colour_ignores_scene_tint():
     red = Image.new("RGB", (200, 100), (90, 100, 140))
     red.paste((190, 30, 40), (80, 30, 120, 70))
     assert visdrone.colour_of(red, [80, 30, 40, 40], visdrone.frame_gains(red)) == "red"
+
+
+def test_tracking_with_a_detector_and_camera_motion(dataset):
+    root, seq = dataset
+    ann = visdrone.read_annotations(root / "annotations" / f"{seq}.txt")
+
+    def fake_detector(path):
+        # the true boxes, minus the pedestrian, plus one false box: like a detector that misses small things
+        fi = int(Path(path).stem)
+        out = [(0.9, visdrone.CATS[b["cat"]][0], [b["bbox"][0] + 1, b["bbox"][1], b["bbox"][2], b["bbox"][3]])
+               for b in ann[fi] if b["cat"] != 1]
+        return out + [(0.4, "vehicle", [5, 240, 20, 12])]
+
+    m = visdrone.track_sequence(root, seq, 1.0, 25.0, True, 20, detector=fake_detector, motion=True)
+    assert m["detection_recall"] is not None and 0.6 < m["detection_recall"] < 1.0
+    assert m["identity_f1"] >= 0.9 and m["real_objects"] == 3     # the pedestrian was never detected
+
+
+def test_tiles_cover_the_frame_and_merge_duplicates():
+    import train_visdrone as tv
+    tiles = tv.tiles_for(1360, 765, (2, 2))
+    assert len(tiles) == 4
+    assert min(x for x, *_ in tiles) == 0 and max(x + w for x, _, w, _ in tiles) == 1360
+    assert max(y + h for _, y, _, h in tiles) == 765
+    assert tiles[1][0] < tiles[0][2]                              # neighbours overlap
+    # the same car found by the full frame and by a tile is kept once, a different car stays
+    merged = tv.nms([(0.8, "vehicle", [100, 100, 30, 18]), (0.6, "vehicle", [101, 100, 30, 18]),
+                     (0.7, "vehicle", [400, 300, 30, 18]), (0.5, "person", [100, 100, 30, 18])])
+    assert len(merged) == 3 and merged[0][0] == 0.8

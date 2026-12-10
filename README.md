@@ -203,16 +203,40 @@ git add web/public/data scenarios && git commit -m "VisDrone results" && git pus
 ## Drone-trained detector (VisDrone fine-tune)
 Standard detectors miss most objects seen from a drone. `scripts/train_visdrone.py` fine-tunes YOLOv8n on
 VisDrone-DET (mirrored by Ultralytics on GitHub), evaluates it against the standard model on the same
-validation images, and exports it to ONNX. The upload page runs it in the browser with ONNX Runtime Web.
+548 validation images, and exports it to ONNX. The upload page runs it in the browser with ONNX Runtime Web.
 ```bash
 python scripts/train_visdrone.py prepare --zips data/zips --out data/VisDrone-yolo [--train-limit 2000]
 python scripts/train_visdrone.py eval  --model yolov8n.pt --classes coco --data data/VisDrone-yolo
 python scripts/train_visdrone.py train --data data/VisDrone-yolo --epochs 10 --device cpu      # or --device 0 on a GPU
-python scripts/train_visdrone.py eval  --model runs/vigil-visdrone/weights/best.pt --classes visdrone --data data/VisDrone-yolo
-python scripts/train_visdrone.py export --model runs/vigil-visdrone/weights/best.pt
+python scripts/train_visdrone.py sweep --model runs/vigil-visdrone/weights/best.pt --data data/VisDrone-yolo \
+       --configs 640,960,640+2x2,960+2x2,640+3x3          # input size and tiling, best threshold for each
+python scripts/train_visdrone.py export --model runs/vigil-visdrone/weights/best.pt --imgsz 960 --from-sweep sweep
 ```
-For a stronger model, run `notebooks/train_visdrone_gpu.ipynb` on a free Kaggle or Colab GPU (full data,
-50 epochs) and commit the three files it produces. Results appear on the Evaluation page.
+
+**Seeing small objects.** The same model scores very differently depending on how it looks at a frame
+(548 validation images, IoU 0.5, people and vehicles, each with its best threshold, time per image on a 2-core CPU):
+
+| Setting | Time | Precision | Recall | Small objects found | People found | F1 |
+|---|---|---|---|---|---|---|
+| 640 px | 79 ms | 63% | 44% | 30% | 29% | 52% |
+| 960 px (app: **Fast**) | 139 ms | 72% | 50% | 38% | 36% | 59% |
+| 640 px + 2×2 tiles | 356 ms | 71% | 52% | 39% | 38% | 60% |
+| 960 px + 2×2 tiles (app: **Thorough**) | 694 ms | 69% | 58% | 48% | 45% | **63%** |
+| 640 px + 3×3 tiles | 709 ms | 66% | 56% | 45% | 43% | 61% |
+
+Tiles overlap by 20% and are merged with class-aware non-maximum suppression, the same way in Python
+(`predict()`) and in the browser (`web/src/lib/yoloDetector.js`). The browser now detects on the
+full-resolution frame and sends the server only a 512 px copy; before, it shrank frames to 512 px first.
+Busy junctions produce 100+ objects per frame, so the upload API accepts up to 300 per frame.
+
+**Tracking on real drone video.** `scripts/visdrone.py track-eval` scores memory on VisDrone-VID, either with
+the true boxes (memory alone) or with `--detector yolo` (the whole chain the app runs), and `--motion`
+compensates the drone's own movement between frames.
+
+**Free GPU.** `notebooks/train_visdrone_gpu.ipynb` runs on Kaggle or Colab: full data (6,471 images),
+50 epochs, the size/tiling sweep, export with Fast and Thorough modes, and both tracking evaluations on
+VisDrone-VID. It produces one file; install it with
+`python scripts/import_detector.py vigil-detector.zip`, then `python scripts/build.py` and push.
 
 ## Upload any video (in the deployed app)
 Console → Real video → drop a clip, choose the zone the camera watches and the clock time.

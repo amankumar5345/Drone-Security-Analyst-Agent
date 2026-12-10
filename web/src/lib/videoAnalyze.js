@@ -46,13 +46,20 @@ export function planTimes(duration, interval, maxFrames) {
   return times;
 }
 
+const DETECT_MAX_W = 1920;   // detection sees the frame at (up to) full resolution
+
+/* The detector looks at the full-resolution frame, because small objects seen from a drone are
+   only a few pixels wide; the server only receives a small copy. Returns both canvases. */
 export async function grabFrame(video, t) {
   await seek(video, t);
-  const scale = FRAME_W / video.videoWidth;
-  const canvas = document.createElement("canvas");
-  canvas.width = FRAME_W; canvas.height = Math.round(video.videoHeight * scale);
-  canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
-  return canvas;
+  const fs = Math.min(1, DETECT_MAX_W / video.videoWidth);
+  const full = document.createElement("canvas");
+  full.width = Math.round(video.videoWidth * fs); full.height = Math.round(video.videoHeight * fs);
+  full.getContext("2d").drawImage(video, 0, 0, full.width, full.height);
+  const thumb = document.createElement("canvas");
+  thumb.width = FRAME_W; thumb.height = Math.round(full.height * (FRAME_W / full.width));
+  thumb.getContext("2d").drawImage(full, 0, 0, thumb.width, thumb.height);
+  return { full, thumb, scale: thumb.width / full.width };
 }
 
 // --- colour of a vehicle: majority vote over the pixels in the middle of its box

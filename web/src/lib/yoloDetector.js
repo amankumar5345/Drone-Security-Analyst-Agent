@@ -7,10 +7,14 @@ const MAP = { pedestrian: "person", people: "person", bicycle: "bicycle", car: "
 
 let loading = null;
 
+export async function yoloModes() {
+  try { return (await (await fetch("/models/yolo-visdrone/meta.json")).json()).modes || null; } catch { return null; }
+}
+
 export function loadYolo(onStatus) {
   if (!loading) {
     loading = (async () => {
-      onStatus?.("Loading the drone-trained detector (about 12 MB, cached after the first time)");
+      onStatus?.("Loading the drone-trained detector (about 12 MB, kept by your browser after the first time)");
       const ort = await import("onnxruntime-web/wasm");
       ort.env.wasm.wasmPaths = "/ort/";
       ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
@@ -29,17 +33,28 @@ function iou(a, b) {
   return inter ? inter / (a[2] * a[3] + b[2] * b[3] - inter) : 0;
 }
 
-export async function detectYolo(det, canvas, { conf = 0.3, iouThr = 0.5, maxDet = 200 } = {}) {
+// Overlapping tiles (x, y, w, h), the same layout as tiles_for() in scripts/train_visdrone.py
+export function tilesFor(w, h, [cols, rows], overlap = 0.2) {
+  const tw = Math.floor(w / (cols - (cols - 1) * overlap)), th = Math.floor(h / (rows - (rows - 1) * overlap));
+  const out = [];
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    out.push([Math.round((i * (w - tw)) / Math.max(cols - 1, 1)), Math.round((j * (h - th)) / Math.max(rows - 1, 1)), tw, th]);
+  }
+  return out;
+}
+
+// One pass of the model over a region of the canvas; boxes come back in canvas pixels.
+async function runRegion(det, canvas, [rx, ry, rw, rh], conf) {
   const { ort, session, meta } = det;
   const S = meta.imgsz;
-  const scale = Math.min(S / canvas.width, S / canvas.height);
-  const nw = Math.round(canvas.width * scale), nh = Math.round(canvas.height * scale);
+  const scale = Math.min(S / rw, S / rh);
+  const nw = Math.round(rw * scale), nh = Math.round(rh * scale);
   const px = Math.floor((S - nw) / 2), py = Math.floor((S - nh) / 2);
   const lb = document.createElement("canvas");
   lb.width = S; lb.height = S;
   const ctx = lb.getContext("2d");
   ctx.fillStyle = "rgb(114,114,114)"; ctx.fillRect(0, 0, S, S);
-  ctx.drawImage(canvas, px, py, nw, nh);
+  ctx.drawImage(canvas, rx, ry, rw, rh, px, py, nw, nh);
   const { data } = ctx.getImageData(0, 0, S, S);
   const plane = S * S, input = new Float32Array(3 * plane);
   for (let i = 0; i < plane; i++) {
@@ -51,11 +66,25 @@ export async function detectYolo(det, canvas, { conf = 0.3, iouThr = 0.5, maxDet
   const cand = [];
   for (let a = 0; a < n; a++) {
     let best = 0, k = -1;
-    for (let c = 0; c < nc; c++) { const s = v[(4 + c) * n + a]; if (s > best) { best = s; k = c; } }
+    for (let c = 0; c < nc; c++) { const sc = v[(4 + c) * n + a]; if (sc > best) { best = sc; k = c; } }
     if (best < conf) continue;
     const cx = v[a], cy = v[n + a], w = v[2 * n + a], h = v[3 * n + a];
-    cand.push({ k, score: best, box: [(cx - w / 2 - px) / scale, (cy - h / 2 - py) / scale, w / scale, h / scale] });
+    cand.push({ k, score: best, box: [rx + (cx - w / 2 - px) / scale, ry + (cy - h / 2 - py) / scale, w / scale, h / scale] });
   }
+  return cand;
+}
+
+/* Detect on the whole frame, plus overlapping tiles when the model's meta.json asks for them
+   (tiles let a 640 px model see small objects at closer to their real size). Size, tiles and
+   threshold come from the sweep on the VisDrone validation images. */
+export async function detectYolo(det, canvas, { mode = "fast", iouThr = 0.5, maxDet = 300 } = {}) {
+  const { meta } = det;
+  const m = meta.modes?.[mode] || meta.modes?.fast || { tiles: meta.tiles, conf: meta.conf };
+  const conf = m.conf ?? 0.3;
+  const regions = [[0, 0, canvas.width, canvas.height]];
+  if (m.tiles) regions.push(...tilesFor(canvas.width, canvas.height, m.tiles));
+  const cand = [];
+  for (const r of regions) cand.push(...(await runRegion(det, canvas, r, conf)));
   cand.sort((p, q) => q.score - p.score);
   const keep = [];
   for (const c of cand) {

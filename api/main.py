@@ -427,7 +427,7 @@ MAX_IMAGE_BYTES = 220_000
 class UploadFrame(BaseModel):
     t_s: float = Field(ge=0, le=3600)
     image: str = Field(max_length=MAX_IMAGE_BYTES * 2)      # base64 JPEG (data URL prefix allowed)
-    detections: list[dict] = Field(default_factory=list, max_length=60)
+    detections: list[dict] = Field(default_factory=list, max_length=300)   # busy drone footage holds 100+ objects
 
 
 class VideoJobBody(BaseModel):

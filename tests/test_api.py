@@ -214,3 +214,11 @@ def test_false_alarm_feedback_for_a_person(client):
     assert not any(a["rule_id"] == "SEC_LOITER" for a in _stream_alerts(client, "03_night_loiter")["alerts"])
     assert [x["feedback_id"] for x in client.get("/api/feedback").json()["items"]] == [fb["feedback_id"]]
     client.delete(f"/api/feedback/{fb['feedback_id']}")
+
+
+def test_busy_drone_frames_are_accepted(client):
+    # full-resolution detection on a crowded junction finds 100+ objects in one frame
+    dets = [{"class": "car", "score": 0.6, "bbox": [(i % 20) * 25, (i // 20) * 20, 14, 9], "color": "grey"} for i in range(150)]
+    r = client.post("/api/video/jobs", json={"name": "Junction", "zone": "main_gate", "start": "16:00", "detector": "yolo-visdrone",
+                                             "frames": [{"t_s": 0, "image": _jpeg(), "detections": dets}]})
+    assert r.status_code == 200, r.text

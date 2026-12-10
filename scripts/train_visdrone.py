@@ -159,6 +159,111 @@ def evaluate(model_path: str, classes: str, data: Path, imgsz: int, conf: float,
             "seconds": round(time.time() - t0, 1), "rows": rows}
 
 
+# ------------------------------------------------------------------ sweep: resolution, tiling, threshold
+def tiles_for(w: int, h: int, grid: tuple[int, int], overlap: float = 0.2) -> list[tuple[int, int, int, int]]:
+    """Overlapping tiles (x, y, w, h) covering the image, as SAHI does for small objects."""
+    cols, rows = grid
+    tw, th = int(w / (cols - (cols - 1) * overlap)), int(h / (rows - (rows - 1) * overlap))
+    xs = [round(i * (w - tw) / max(cols - 1, 1)) for i in range(cols)]
+    ys = [round(j * (h - th) / max(rows - 1, 1)) for j in range(rows)]
+    return [(x, y, tw, th) for y in ys for x in xs]
+
+
+def nms(boxes: list, iou: float = 0.5) -> list:
+    """Class-aware greedy NMS over (score, cls, [x, y, w, h]); keeps the higher score."""
+    out = []
+    for b in sorted(boxes, key=lambda t: -t[0]):
+        if all(o[1] != b[1] or _iou(o[2], b[2]) < iou for o in out):
+            out.append(b)
+    return out
+
+
+def predict(model, img, imgsz: int, tiles: tuple[int, int] | None, conf: float = 0.05) -> list:
+    """All boxes as (score, coarse class, [x, y, w, h]) in full-image pixels."""
+    import numpy as np
+    arr = np.asarray(img)[:, :, ::-1]     # RGB -> BGR for ultralytics
+    h, w = arr.shape[:2]
+    views = [(0, 0, w, h)] + (tiles_for(w, h, tiles) if tiles else [])
+    boxes = []
+    for x0, y0, tw, th in views:
+        r = model(arr[y0:y0 + th, x0:x0 + tw], imgsz=imgsz, conf=conf, verbose=False, max_det=500)[0]
+        for bx in r.boxes:
+            cls = COARSE_VISDRONE.get(int(bx.cls))
+            if cls is None:
+                continue
+            x1, y1, x2, y2 = (float(v) for v in bx.xyxy[0])
+            boxes.append((float(bx.conf), cls, [x1 + x0, y1 + y0, x2 - x1, y2 - y1]))
+    return nms(boxes) if tiles else boxes
+
+
+def score(preds_by_img: dict, gts_by_img: dict, ign_by_img: dict, conf: float) -> dict:
+    st = defaultdict(lambda: {"tp": 0, "fp": 0, "fn": 0})
+    for k, preds in preds_by_img.items():
+        gts = gts_by_img[k]
+        used = set()
+        for sc, cls, pb in sorted(preds, key=lambda p: -p[0]):
+            if sc < conf or _in_any(pb, ign_by_img[k]):
+                continue
+            best, bi = 0.0, None
+            for gi, (gc, gb) in enumerate(gts):
+                if gi not in used and gc == cls:
+                    v = _iou(pb, gb)
+                    if v > best:
+                        best, bi = v, gi
+            if bi is not None and best >= 0.5:
+                used.add(bi)
+                for kk in ("all", cls, f"all/{_bucket(gts[bi][1])}"):
+                    st[kk]["tp"] += 1
+            else:
+                for kk in ("all", cls):
+                    st[kk]["fp"] += 1
+        for gi, (gc, gb) in enumerate(gts):
+            if gi not in used:
+                for kk in ("all", gc, f"all/{_bucket(gb)}"):
+                    st[kk]["fn"] += 1
+    rows = {}
+    for kk, x in st.items():
+        p = x["tp"] / (x["tp"] + x["fp"]) if x["tp"] + x["fp"] else 0
+        r = x["tp"] / (x["tp"] + x["fn"]) if x["tp"] + x["fn"] else 0
+        rows[kk] = {**x, "precision": round(p, 3), "recall": round(r, 3), "f1": round(2 * p * r / (p + r), 3) if p + r else 0}
+    return rows
+
+
+def cmd_sweep(a) -> None:
+    """Compare input sizes and tiling on the validation images, at every threshold, and save the table."""
+    from PIL import Image
+    from ultralytics import YOLO
+    model = YOLO(a.model)
+    data = Path(a.data)
+    imgs = sorted((data / "val" / "images").glob("*.jpg"))[:a.limit]
+    gts, ign, images = {}, {}, {}
+    for img in imgs:
+        im = Image.open(img).convert("RGB")
+        w, h = im.size
+        g = []
+        for line in (data / "val" / "labels" / f"{img.stem}.txt").read_text().splitlines():
+            c, xc, yc, bw, bh = line.split()
+            bw, bh = float(bw) * w, float(bh) * h
+            g.append((COARSE_VISDRONE[int(c)], [float(xc) * w - bw / 2, float(yc) * h - bh / 2, bw, bh]))
+        gts[img.stem], ign[img.stem], images[img.stem] = g, json.loads((data / "val" / "ignored" / f"{img.stem}.json").read_text()), im
+    results = []
+    for cfg in a.configs.split(","):
+        size, _, grid = cfg.partition("+")
+        tiles = tuple(int(v) for v in grid.split("x")) if grid else None
+        t0 = time.time()
+        preds = {k: predict(model, im, int(size), tiles) for k, im in images.items()}
+        sec = (time.time() - t0) / len(images)
+        sweep = {c: score(preds, gts, ign, c) for c in (0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5)}
+        best_c = max(sweep, key=lambda c: sweep[c]["all"]["f1"])
+        row = {"config": cfg, "imgsz": int(size), "tiles": list(tiles) if tiles else None, "ms_per_image": round(sec * 1000),
+               "best_conf": best_c, "rows": sweep[best_c], "at_conf_0_3": sweep[0.3]["all"]}
+        results.append(row)
+        x = row["rows"]
+        print(f"{cfg:>12}  {row['ms_per_image']:>5} ms  conf {best_c}  P={x['all']['precision']} R={x['all']['recall']} "
+              f"F1={x['all']['f1']}  small R={x.get('all/small', {}).get('recall')}  people R={x.get('person', {}).get('recall')}", flush=True)
+    _save(a.label, {"model": Path(a.model).name, "images": len(images), "results": results})
+
+
 def _save(key: str, value) -> None:
     data = json.loads(OUT_JSON.read_text()) if OUT_JSON.exists() else {}
     data[key] = value
@@ -179,11 +284,14 @@ def cmd_train(a) -> None:
     from ultralytics import YOLO
     model = YOLO(a.model)
     t0 = time.time()
+    extra = {"time": a.hours} if a.hours else {}       # a time budget in hours overrides epochs
+    if a.lr0:
+        extra["lr0"] = a.lr0                            # lower for fine-tuning an already trained model
     model.train(data=str(Path(a.data) / "data.yaml"), epochs=a.epochs, imgsz=a.imgsz, batch=a.batch, device=a.device,
                 workers=a.workers, project=str(ROOT / "runs"), name=a.name, exist_ok=True, patience=0, plots=False,
-                cache=a.cache, fraction=a.fraction, seed=0, close_mosaic=max(1, a.epochs // 5), amp=a.device != "cpu")
+                cache=a.cache, fraction=a.fraction, seed=0, close_mosaic=max(1, a.epochs // 5), amp=a.device != "cpu", **extra)
     n_train = len(list((Path(a.data) / "train" / "images").glob("*.jpg")))
-    _save("training", {"base_model": a.model, "epochs": a.epochs, "imgsz": a.imgsz, "batch": a.batch, "device": a.device,
+    _save(a.label, {"base_model": a.model, "epochs": a.epochs, "time_budget_h": a.hours, "imgsz": a.imgsz, "batch": a.batch, "device": a.device,
                        "train_images": int(n_train * a.fraction), "hours": round((time.time() - t0) / 3600, 2),
                        "finished_at": time.strftime("%Y-%m-%d %H:%M")})
 
@@ -194,7 +302,22 @@ def cmd_export(a) -> None:
     dst = ROOT / "web" / "public" / "models" / "yolo-visdrone" / "model.onnx"
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(out, dst)
-    (dst.parent / "meta.json").write_text(json.dumps({"imgsz": a.imgsz, "names": NAMES, "source": Path(a.model).name}, indent=1))
+    meta = {"imgsz": a.imgsz, "names": NAMES, "source": a.source or Path(a.model).name,
+            "tiles": [int(v) for v in a.tiles.split("x")] if a.tiles else None, "conf": a.conf}
+    if a.from_sweep:
+        # two ways the browser can run it, each with the threshold that scored best on the validation images
+        res = {r["config"]: r for r in json.loads(OUT_JSON.read_text())[a.from_sweep]["results"]}
+        modes = {}
+        for mode, cfg in (("fast", f"{a.imgsz}"), ("thorough", f"{a.imgsz}+2x2")):
+            if cfg in res:
+                r = res[cfg]
+                modes[mode] = {"tiles": r["tiles"], "conf": r["best_conf"], "f1": r["rows"]["all"]["f1"],
+                               "recall": r["rows"]["all"]["recall"], "small_recall": r["rows"].get("all/small", {}).get("recall")}
+        if not modes:
+            raise SystemExit(f"sweep '{a.from_sweep}' has no result at {a.imgsz} px")
+        meta["modes"] = modes
+        meta["tiles"], meta["conf"] = modes.get("fast", next(iter(modes.values())))["tiles"], modes.get("fast", next(iter(modes.values())))["conf"]
+    (dst.parent / "meta.json").write_text(json.dumps(meta, indent=1))
     print("exported", dst.relative_to(ROOT), f"{dst.stat().st_size / 1e6:.1f} MB")
 
 
@@ -202,15 +325,16 @@ def cmd_export(a) -> None:
 def camera_motion(prev, cur) -> dict:
     """Estimate how the drone's view moved between two frames (ORB features + RANSAC similarity).
 
-    Returns {"m": 2x3 matrix row-major} in thumbnail pixels, or {"cut": True} when the views
-    share too little to say (the drone turned or flew to a new area).
+    Returns {"m": 2x3 matrix row-major} in image pixels, {"cut": True} when both frames are
+    textured but share too little (the drone turned or flew to a new area), or None when a frame
+    has too little texture to tell (fog, night, a plain surface): then nothing is assumed to move.
     """
     import cv2
     orb = cv2.ORB_create(2000)
     k1, d1 = orb.detectAndCompute(prev, None)
     k2, d2 = orb.detectAndCompute(cur, None)
-    if d1 is None or d2 is None:
-        return {"cut": True}
+    if d1 is None or d2 is None or len(k1) < 60 or len(k2) < 60:
+        return None
     m = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True).match(d1, d2)
     if len(m) < 30:
         return {"cut": True}
@@ -312,9 +436,22 @@ def main() -> None:
     t.add_argument("--fraction", type=float, default=1.0)
     t.add_argument("--cache", default=False)
     t.add_argument("--name", default="vigil-visdrone")
+    t.add_argument("--hours", type=float, default=None, help="stop after this many hours (ultralytics 'time')")
+    t.add_argument("--lr0", type=float, default=None)
+    t.add_argument("--label", default="training", help="key in detector.json for this run's record")
     x = sub.add_parser("export")
     x.add_argument("--model", required=True)
     x.add_argument("--imgsz", type=int, default=640)
+    x.add_argument("--tiles", default=None, help="e.g. 2x2: the browser also runs the model on overlapping tiles")
+    x.add_argument("--conf", type=float, default=0.3)
+    x.add_argument("--source", default=None, help="description shown in the app, e.g. '50 epochs, 6,471 images'")
+    x.add_argument("--from-sweep", default=None, help="detector.json key of a sweep: writes 'fast' and 'thorough' browser modes")
+    sw = sub.add_parser("sweep")
+    sw.add_argument("--model", required=True)
+    sw.add_argument("--data", default="/tmp/VisDrone-yolo")
+    sw.add_argument("--configs", default="640,960,1280,640+2x2")
+    sw.add_argument("--limit", type=int)
+    sw.add_argument("--label", default="sweep")
     dm = sub.add_parser("demo")
     dm.add_argument("--images", required=True, help="VisDrone-DET images folder")
     dm.add_argument("--seq", required=True, help="sequence prefix, e.g. 0000291")
@@ -329,7 +466,7 @@ def main() -> None:
     dm.add_argument("--max-frames", type=int, default=40)
     dm.add_argument("--skip", type=int, default=0)
     a = ap.parse_args()
-    {"prepare": cmd_prepare, "eval": cmd_eval, "train": cmd_train, "export": cmd_export, "demo": cmd_demo}[a.cmd](a)
+    {"prepare": cmd_prepare, "eval": cmd_eval, "train": cmd_train, "export": cmd_export, "demo": cmd_demo, "sweep": cmd_sweep}[a.cmd](a)
 
 
 if __name__ == "__main__":

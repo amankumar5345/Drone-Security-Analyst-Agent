@@ -233,7 +233,7 @@ function VisDrone() {
   const [d, setD] = useState(undefined);
   useEffect(() => { fetch("/data/visdrone_eval.json").then((r) => (r.ok ? r.json() : null)).then(setD).catch(() => setD(null)); }, []);
   if (d === undefined) return null;
-  const t = d?.tracking, det = d?.detection;
+  const t = d?.tracking, det = d?.detection, td = d?.tracking_detector;
   return (
     <section className="sheet" style={{ marginTop: 44 }}>
       <h2 className="d-3" style={{ margin: "0 0 6px" }}>Real drone footage: VisDrone</h2>
@@ -241,10 +241,11 @@ function VisDrone() {
         VisDrone-VID is real aerial video with every vehicle and person boxed and given a persistent identity across frames.
         That makes it possible to test the two things hand-written scenarios cannot: whether the agent’s memory keeps one identity per
         real object, and how well an off-the-shelf detector sees from a drone.</p>
-      {!t && !det && (
+      {!t && !det && !td && (
         <div className="empty" style={{ maxWidth: 860 }}>
-          <h3 className="d-4">Run once on a laptop to fill this in</h3>
-          <p className="muted" style={{ margin: 0 }}>Download VisDrone2019-VID-val (1.49 GB) from github.com/VisDrone/VisDrone-Dataset, unzip it into data/, then:</p>
+          <h3 className="d-4">Run the free GPU notebook to fill this in</h3>
+          <p className="muted" style={{ margin: 0 }}>notebooks/train_visdrone_gpu.ipynb on Kaggle or Colab downloads the videos and scores tracking with true boxes and with the detector.
+            Or, on a laptop, download VisDrone2019-VID-val (1.49 GB) from github.com/VisDrone/VisDrone-Dataset, unzip it into data/, then:</p>
           <pre className="code">{`python scripts/visdrone.py track-eval  --root data/VisDrone2019-VID-val
 python scripts/visdrone.py detect-eval --root data/VisDrone2019-VID-val      # needs: pip install ultralytics
 python scripts/visdrone.py convert     --root data/VisDrone2019-VID-val --seq <sequence> --zone parking --start 23:40
@@ -272,6 +273,26 @@ python scripts/build.py`}</pre>
           <p className="small muted">Coverage: share of each real object’s boxes that carry its main identity. Purity: share of each identity’s boxes that belong to one real object.</p>
         </>
       )}
+      {td && (
+        <>
+          <h3 className="d-4" style={{ margin: "22px 0 6px" }}>The whole chain: detector, then memory</h3>
+          <p className="small muted" style={{ margin: "0 0 10px" }}>{td.perception}{td.camera_motion ? ", with the drone’s own movement compensated" : ""}. Identity is scored only on objects the detector found.</p>
+          <div style={{ overflowX: "auto" }}>
+            <table className="table">
+              <thead><tr><th>Tracker</th><th>Frames per second sampled</th><th>Objects found</th><th>Identity switches</th><th>Coverage</th><th>Purity</th><th>Identity F1</th></tr></thead>
+              <tbody>
+                {td.rows.map((r) => (
+                  <tr key={r.tracker + r.sample_fps}>
+                    <td style={{ fontWeight: 600 }}>{r.tracker}</td><td>{r.sample_fps}</td><td>{pct(r.detection_recall)}</td>
+                    <td>{r.id_switches.toLocaleString()}</td><td>{pct(r.coverage)}</td><td>{pct(r.purity)}</td>
+                    <td className="num" style={{ fontSize: 18 }}>{pct(r.identity_f1)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
       {det && (
         <>
           <h3 className="d-4" style={{ margin: "22px 0 6px" }}>How well does a standard detector see from a drone?</h3>
@@ -288,6 +309,70 @@ python scripts/build.py`}</pre>
       )}
       {(t || det) && <p className="small muted" style={{ marginTop: 10 }}>Data: {d.credit}. Used for evaluation; see the dataset’s terms before publishing frames.</p>}
     </section>
+  );
+}
+
+const CFG_LABEL = (r) => `${r.imgsz} px${r.tiles ? ` + ${r.tiles[0]}×${r.tiles[1]} tiles` : ""}`;
+
+function DetectorSweep({ sweep }) {
+  const [modes, setModes] = useState(null);
+  useEffect(() => { fetch("/models/yolo-visdrone/meta.json").then((r) => r.json()).then((m) => setModes(m)).catch(() => {}); }, []);
+  const used = (r) => {
+    if (!modes?.modes || r.imgsz !== modes.imgsz) return null;
+    return Object.entries(modes.modes).find(([, m]) => JSON.stringify(m.tiles) === JSON.stringify(r.tiles))?.[0] || null;
+  };
+  const best = Math.max(...sweep.results.map((r) => r.rows.all.f1));
+  return (
+    <>
+      <h3 className="d-4" style={{ margin: "26px 0 6px" }}>Same model, different ways of looking</h3>
+      <p className="small muted" style={{ margin: "0 0 10px", maxWidth: "80ch" }}>
+        Small objects shrink below a few pixels when a 1360 px frame is squeezed into the model. Running it at a larger size, or on
+        overlapping tiles merged back together, lets it see them closer to real size. Each setting below uses the threshold that scored best on
+        the same {sweep.images} validation images; time is per image on this 2-core CPU.</p>
+      <div style={{ overflowX: "auto" }}>
+        <table className="table">
+          <thead><tr><th>Setting</th><th>Time</th><th>Threshold</th><th>Precision</th><th>Recall</th><th>Small objects found</th><th>People found</th><th>F1</th><th>In the app</th></tr></thead>
+          <tbody>
+            {sweep.results.map((r) => {
+              const u = used(r);
+              return (
+                <tr key={r.config} style={u ? { background: "var(--paper-2)" } : undefined}>
+                  <td style={{ fontWeight: 600 }}>{CFG_LABEL(r)}</td><td>{r.ms_per_image} ms</td><td>{r.best_conf}</td>
+                  <td>{pct(r.rows.all.precision)}</td><td>{pct(r.rows.all.recall)}</td><td>{pct(r.rows["all/small"]?.recall)}</td>
+                  <td>{pct(r.rows.person?.recall)}</td>
+                  <td className="num" style={{ fontSize: 18, color: r.rows.all.f1 === best ? "var(--clear)" : undefined }}>{pct(r.rows.all.f1)}</td>
+                  <td>{u ? (u === "fast" ? "Fast mode" : "Thorough mode") : ""}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="small muted">The browser also now runs the model on the full-resolution video frame. Before this, frames were shrunk to 512 px first,
+        smaller than the model was measured at.</p>
+    </>
+  );
+}
+
+function MoreTraining({ tr, before, after }) {
+  return (
+    <>
+      <h3 className="d-4" style={{ margin: "26px 0 6px" }}>Training longer, on more images</h3>
+      <p className="small muted" style={{ margin: "0 0 10px", maxWidth: "80ch" }}>
+        The model above was trained further on {tr.train_images.toLocaleString()} images for {tr.hours} hours on the same CPU, at a lower learning rate.
+        Same validation images, same 640 px setting, threshold 0.25.</p>
+      {after ? (
+        <table className="table" style={{ maxWidth: 720 }}>
+          <thead><tr><th></th><th>Precision</th><th>Recall</th><th>Small objects found</th><th>People found</th><th>F1</th></tr></thead>
+          <tbody>
+            {[["Before", before], ["After", after]].map(([l, x]) => x && (
+              <tr key={l}><td style={{ fontWeight: 600 }}>{l}</td><td>{pct(x.all.precision)}</td><td>{pct(x.all.recall)}</td>
+                <td>{pct(x["all/small"]?.recall)}</td><td>{pct(x.person?.recall)}</td><td className="num" style={{ fontSize: 18 }}>{pct(x.all.f1)}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      ) : <p className="muted">Results appear here when the run is measured.</p>}
+    </>
   );
 }
 
@@ -340,13 +425,15 @@ function Detector() {
                   </td></tr>
                 )}
                 {tr.note && <tr><td className="muted">Note</td><td className="small">{tr.note}</td></tr>}
-                <tr><td className="muted">In the app</td><td>Exported to ONNX (12.8 MB) and run in the browser for uploaded videos</td></tr>
+                <tr><td className="muted">In the app</td><td>Exported to ONNX (13 MB) and run in your browser at 960 px on full-resolution frames, in Fast or Thorough mode</td></tr>
               </tbody>
             </table>
           )}
           {!f && <p className="muted">Fine-tuning is running; its numbers appear here when it finishes.</p>}
         </div>
       </div>
+      {d.sweep && <DetectorSweep sweep={d.sweep} />}
+      {d.training_more && <MoreTraining tr={d.training_more} before={f} after={d.finetuned_more?.rows} />}
       <p className="small muted" style={{ marginTop: 10 }}>
         A short CPU fine-tune on part of the data, so this is a floor, not a ceiling: the same script on a free GPU with all 6,471 images and more
         epochs should do better. Size buckets show recall only, because a false detection has no ground-truth size.

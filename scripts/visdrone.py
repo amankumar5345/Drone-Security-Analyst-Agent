@@ -39,6 +39,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
 
 from agent.config import load_property  # noqa: E402
 from agent.schemas import Detection  # noqa: E402
@@ -108,7 +109,39 @@ def identity_metrics(pairs: list[tuple[int, str]], seq_order: list[tuple[int, in
             "coverage": round(coverage, 3), "purity": round(purity, 3), "identity_f1": round(f1, 3)}
 
 
-def track_sequence(root: Path, seq: str, sample_fps: float, source_fps: float, spatial: bool, max_frames: int) -> dict:
+def _gray(path: Path):
+    import numpy as np
+    from PIL import Image
+    return np.asarray(Image.open(path).convert("L"))
+
+
+def _match_ids(preds: list, gts: list[dict]) -> list:
+    """Give each predicted box the ground-truth track id it covers (IoU >= 0.5, same coarse class), else None."""
+    used, out = set(), []
+    for sc, cls, pb in sorted(preds, key=lambda p: -p[0]):
+        best, bi = 0.0, None
+        for gi, g in enumerate(gts):
+            if gi in used or CATS[g["cat"]][0] != cls:
+                continue
+            v = iou(pb, g["bbox"])
+            if v > best:
+                best, bi = v, gi
+        if bi is not None and best >= 0.5:
+            used.add(bi)
+            out.append((sc, cls, pb, gts[bi]["id"]))
+        else:
+            out.append((sc, cls, pb, None))
+    return out
+
+
+def track_sequence(root: Path, seq: str, sample_fps: float, source_fps: float, spatial: bool, max_frames: int,
+                   detector=None, motion: bool = False) -> dict:
+    """Identity metrics for one sequence.
+
+    detector=None feeds the ground-truth boxes (memory alone). A detector callable (image path ->
+    [(score, class, bbox)]) measures the whole chain the app runs: detector, then tracker. motion=True
+    estimates the drone's own movement between sampled frames and passes it to the tracker.
+    """
     ann = read_annotations(root / "annotations" / f"{seq}.txt")
     ignored = ann.get(-1, [])
     stride = max(1, round(source_fps / sample_fps))
@@ -116,36 +149,73 @@ def track_sequence(root: Path, seq: str, sample_fps: float, source_fps: float, s
     tr = Tracker(load_property(), f"vd-{seq}", spatial=spatial)
     t0 = datetime.fromisoformat("2026-12-10T12:00:00+05:30")
     pairs, order = [], []
+    found = total_gt = 0
+    prev = None
     for fi in frame_ids:
-        boxes = [b for b in ann[fi] if not in_ignored(b["bbox"], ignored)]
-        dets = [to_detection(b, "parking") for b in boxes]
+        img = root / "sequences" / seq / f"{fi:07d}.jpg"
+        camera = None
+        if motion:
+            from train_visdrone import camera_motion
+            cur = _gray(img)
+            camera = camera_motion(prev, cur) if prev is not None else None
+            prev = cur
+        gts = [b for b in ann[fi] if not in_ignored(b["bbox"], ignored)]
         ts = t0 + timedelta(seconds=(fi - 1) / source_fps)
         tr.sweep(ts)
-        obs, _ = tr.observe(f"{seq}/{fi}", ts, dets)
-        for b, o in zip(boxes, obs):
-            pairs.append((b["id"], o.entity.entity_id))
-            order.append((b["id"], fi, o.entity.entity_id))
+        if detector is None:
+            items = [(b, b["id"]) for b in gts]
+            dets = [to_detection(b, "parking") for b in gts]
+        else:
+            preds = [p for p in detector(img) if not in_ignored(p[2], ignored)]
+            matched = _match_ids(preds, gts)
+            items = [(None, gid) for *_, gid in matched]
+            dets = [Detection(obj_class=cls, zone="parking", confidence=sc, source="detector", bbox=[round(v) for v in pb])
+                    for sc, cls, pb, _ in matched]
+            found += sum(1 for *_, gid in matched if gid is not None)
+        total_gt += len(gts)
+        obs, _ = tr.observe(f"{seq}/{fi}", ts, dets, camera=camera)
+        for (_, gid), o in zip(items, obs):
+            if gid is None:
+                continue                      # a false detection has no real object to keep
+            pairs.append((gid, o.entity.entity_id))
+            order.append((gid, fi, o.entity.entity_id))
     m = identity_metrics(pairs, order)
-    m.update(seq=seq, frames=len(frame_ids))
+    m.update(seq=seq, frames=len(frame_ids), detection_recall=round(found / total_gt, 3) if detector and total_gt else None)
     return m
+
+
+def make_detector(model_path: str, imgsz: int, tiles: str | None, conf: float):
+    """Image path -> [(score, coarse class, bbox)] with the same tiling the browser uses."""
+    from PIL import Image
+    from train_visdrone import predict
+    from ultralytics import YOLO
+    model = YOLO(model_path)
+    grid = tuple(int(v) for v in tiles.split("x")) if tiles else None
+    return lambda path: [p for p in predict(model, Image.open(path).convert("RGB"), imgsz, grid) if p[0] >= conf]
 
 
 def cmd_track_eval(a) -> None:
     root = Path(a.root)
     seqs = a.seq or sequences(root)
+    detector = make_detector(a.model, a.imgsz, a.tiles, a.conf) if a.detector == "yolo" else None
     rows = []
     for spatial in (True, False):
         for fps in a.sample_fps:
-            per = [track_sequence(root, s, fps, a.source_fps, spatial, a.max_frames) for s in seqs]
+            per = [track_sequence(root, s, fps, a.source_fps, spatial, a.max_frames, detector, a.motion) for s in seqs]
             tot = {k: sum(p[k] for p in per) for k in ("boxes", "real_objects", "identities", "id_switches")}
             w = lambda k: round(sum(p[k] * p["boxes"] for p in per) / max(tot["boxes"], 1), 3)  # noqa: E731
+            dr = [p["detection_recall"] for p in per if p["detection_recall"] is not None]
             rows.append({"tracker": "position + attributes" if spatial else "attributes only", "sample_fps": fps,
                          **tot, "coverage": w("coverage"), "purity": w("purity"), "identity_f1": w("identity_f1"),
+                         "detection_recall": round(sum(dr) / len(dr), 3) if dr else None,
                          "sequences": len(per), "per_sequence": per})
             print(f"{rows[-1]['tracker']:>22} @ {fps} fps: identity F1 {rows[-1]['identity_f1']:.3f}  "
                   f"switches {tot['id_switches']}  identities {tot['identities']} for {tot['real_objects']} real objects")
-    _merge({"tracking": {"generated_at": time.strftime("%Y-%m-%d %H:%M"), "dataset": root.name, "source_fps": a.source_fps,
-                         "perception": "VisDrone ground-truth boxes (isolates the memory from the detector)", "rows": rows}})
+    key = "tracking" if detector is None else "tracking_detector"
+    perception = ("VisDrone ground-truth boxes (isolates the memory from the detector)" if detector is None else
+                  f"{Path(a.model).name} at {a.imgsz} px{' with ' + a.tiles + ' tiles' if a.tiles else ''}, conf {a.conf}")
+    _merge({key: {"generated_at": time.strftime("%Y-%m-%d %H:%M"), "dataset": root.name, "source_fps": a.source_fps,
+                  "perception": perception, "camera_motion": a.motion, "rows": rows}})
 
 
 # ---------------------------------------------------------------- 2. detector on real imagery
@@ -333,7 +403,14 @@ def main(argv=None) -> None:
         p.add_argument("--seq", nargs="*", help="sequence names (default: all)")
         p.add_argument("--source-fps", type=float, default=25.0, help="frame rate of the VisDrone videos")
         p.add_argument("--max-frames", type=int, default=150)
-    sub.choices["track-eval"].add_argument("--sample-fps", type=float, nargs="*", default=[1.0, 5.0])
+    t = sub.choices["track-eval"]
+    t.add_argument("--sample-fps", type=float, nargs="*", default=[1.0, 5.0])
+    t.add_argument("--detector", choices=["gt", "yolo"], default="gt", help="gt = memory alone; yolo = detector + memory")
+    t.add_argument("--model", default="runs/vigil-visdrone/weights/best.pt")
+    t.add_argument("--imgsz", type=int, default=640)
+    t.add_argument("--tiles", default=None, help="e.g. 2x2, as in the browser")
+    t.add_argument("--conf", type=float, default=0.25)
+    t.add_argument("--motion", action="store_true", help="compensate the drone's own movement between frames")
     d = sub.choices["detect-eval"]
     d.add_argument("--sample-fps", type=float, default=1.0)
     d.add_argument("--model", default="yolov8n.pt")

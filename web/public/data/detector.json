@@ -233,5 +233,345 @@
    0.209
   ],
   "finished_at": "2026-12-10 15:45"
+ },
+ "sweep": {
+  "model": "best.pt",
+  "images": 548,
+  "results": [
+   {
+    "config": "640",
+    "imgsz": 640,
+    "tiles": null,
+    "ms_per_image": 79,
+    "best_conf": 0.15,
+    "rows": {
+     "all": {
+      "tp": 16952,
+      "fp": 9849,
+      "fn": 21807,
+      "precision": 0.633,
+      "recall": 0.437,
+      "f1": 0.517
+     },
+     "vehicle": {
+      "tp": 12840,
+      "fp": 5869,
+      "fn": 11950,
+      "precision": 0.686,
+      "recall": 0.518,
+      "f1": 0.59
+     },
+     "all/medium": {
+      "tp": 8125,
+      "fp": 0,
+      "fn": 2980,
+      "precision": 1.0,
+      "recall": 0.732,
+      "f1": 0.845
+     },
+     "person": {
+      "tp": 4112,
+      "fp": 3980,
+      "fn": 9857,
+      "precision": 0.508,
+      "recall": 0.294,
+      "f1": 0.373
+     },
+     "all/small": {
+      "tp": 7837,
+      "fp": 0,
+      "fn": 18749,
+      "precision": 1.0,
+      "recall": 0.295,
+      "f1": 0.455
+     },
+     "all/large": {
+      "tp": 990,
+      "fp": 0,
+      "fn": 78,
+      "precision": 1.0,
+      "recall": 0.927,
+      "f1": 0.962
+     }
+    },
+    "at_conf_0_3": {
+     "tp": 12597,
+     "fp": 2285,
+     "fn": 26162,
+     "precision": 0.846,
+     "recall": 0.325,
+     "f1": 0.47
+    }
+   },
+   {
+    "config": "960",
+    "imgsz": 960,
+    "tiles": null,
+    "ms_per_image": 139,
+    "best_conf": 0.2,
+    "rows": {
+     "all": {
+      "tp": 19389,
+      "fp": 7419,
+      "fn": 19370,
+      "precision": 0.723,
+      "recall": 0.5,
+      "f1": 0.591
+     },
+     "vehicle": {
+      "tp": 14370,
+      "fp": 4309,
+      "fn": 10420,
+      "precision": 0.769,
+      "recall": 0.58,
+      "f1": 0.661
+     },
+     "all/medium": {
+      "tp": 8419,
+      "fp": 0,
+      "fn": 2686,
+      "precision": 1.0,
+      "recall": 0.758,
+      "f1": 0.862
+     },
+     "person": {
+      "tp": 5019,
+      "fp": 3110,
+      "fn": 8950,
+      "precision": 0.617,
+      "recall": 0.359,
+      "f1": 0.454
+     },
+     "all/small": {
+      "tp": 9998,
+      "fp": 0,
+      "fn": 16588,
+      "precision": 1.0,
+      "recall": 0.376,
+      "f1": 0.547
+     },
+     "all/large": {
+      "tp": 972,
+      "fp": 0,
+      "fn": 96,
+      "precision": 1.0,
+      "recall": 0.91,
+      "f1": 0.953
+     }
+    },
+    "at_conf_0_3": {
+     "tp": 16173,
+     "fp": 3071,
+     "fn": 22586,
+     "precision": 0.84,
+     "recall": 0.417,
+     "f1": 0.558
+    }
+   },
+   {
+    "config": "640+2x2",
+    "imgsz": 640,
+    "tiles": [
+     2,
+     2
+    ],
+    "ms_per_image": 356,
+    "best_conf": 0.25,
+    "rows": {
+     "all": {
+      "tp": 20048,
+      "fp": 8106,
+      "fn": 18711,
+      "precision": 0.712,
+      "recall": 0.517,
+      "f1": 0.599
+     },
+     "vehicle": {
+      "tp": 14806,
+      "fp": 4925,
+      "fn": 9984,
+      "precision": 0.75,
+      "recall": 0.597,
+      "f1": 0.665
+     },
+     "all/medium": {
+      "tp": 8579,
+      "fp": 0,
+      "fn": 2526,
+      "precision": 1.0,
+      "recall": 0.773,
+      "f1": 0.872
+     },
+     "all/small": {
+      "tp": 10481,
+      "fp": 0,
+      "fn": 16105,
+      "precision": 1.0,
+      "recall": 0.394,
+      "f1": 0.566
+     },
+     "person": {
+      "tp": 5242,
+      "fp": 3181,
+      "fn": 8727,
+      "precision": 0.622,
+      "recall": 0.375,
+      "f1": 0.468
+     },
+     "all/large": {
+      "tp": 988,
+      "fp": 0,
+      "fn": 80,
+      "precision": 1.0,
+      "recall": 0.925,
+      "f1": 0.961
+     }
+    },
+    "at_conf_0_3": {
+     "tp": 18481,
+     "fp": 5559,
+     "fn": 20278,
+     "precision": 0.769,
+     "recall": 0.477,
+     "f1": 0.589
+    }
+   },
+   {
+    "config": "960+2x2",
+    "imgsz": 960,
+    "tiles": [
+     2,
+     2
+    ],
+    "ms_per_image": 694,
+    "best_conf": 0.25,
+    "rows": {
+     "all": {
+      "tp": 22340,
+      "fp": 9976,
+      "fn": 16419,
+      "precision": 0.691,
+      "recall": 0.576,
+      "f1": 0.629
+     },
+     "vehicle": {
+      "tp": 16061,
+      "fp": 5792,
+      "fn": 8729,
+      "precision": 0.735,
+      "recall": 0.648,
+      "f1": 0.689
+     },
+     "all/medium": {
+      "tp": 8723,
+      "fp": 0,
+      "fn": 2382,
+      "precision": 1.0,
+      "recall": 0.786,
+      "f1": 0.88
+     },
+     "person": {
+      "tp": 6279,
+      "fp": 4184,
+      "fn": 7690,
+      "precision": 0.6,
+      "recall": 0.449,
+      "f1": 0.514
+     },
+     "all/small": {
+      "tp": 12657,
+      "fp": 0,
+      "fn": 13929,
+      "precision": 1.0,
+      "recall": 0.476,
+      "f1": 0.645
+     },
+     "all/large": {
+      "tp": 960,
+      "fp": 0,
+      "fn": 108,
+      "precision": 1.0,
+      "recall": 0.899,
+      "f1": 0.947
+     }
+    },
+    "at_conf_0_3": {
+     "tp": 20730,
+     "fp": 7075,
+     "fn": 18029,
+     "precision": 0.746,
+     "recall": 0.535,
+     "f1": 0.623
+    }
+   },
+   {
+    "config": "640+3x3",
+    "imgsz": 640,
+    "tiles": [
+     3,
+     3
+    ],
+    "ms_per_image": 709,
+    "best_conf": 0.25,
+    "rows": {
+     "all": {
+      "tp": 21719,
+      "fp": 10977,
+      "fn": 17040,
+      "precision": 0.664,
+      "recall": 0.56,
+      "f1": 0.608
+     },
+     "vehicle": {
+      "tp": 15723,
+      "fp": 6885,
+      "fn": 9067,
+      "precision": 0.695,
+      "recall": 0.634,
+      "f1": 0.663
+     },
+     "all/medium": {
+      "tp": 8651,
+      "fp": 0,
+      "fn": 2454,
+      "precision": 1.0,
+      "recall": 0.779,
+      "f1": 0.876
+     },
+     "all/small": {
+      "tp": 12083,
+      "fp": 0,
+      "fn": 14503,
+      "precision": 1.0,
+      "recall": 0.454,
+      "f1": 0.625
+     },
+     "person": {
+      "tp": 5996,
+      "fp": 4092,
+      "fn": 7973,
+      "precision": 0.594,
+      "recall": 0.429,
+      "f1": 0.498
+     },
+     "all/large": {
+      "tp": 985,
+      "fp": 0,
+      "fn": 83,
+      "precision": 1.0,
+      "recall": 0.922,
+      "f1": 0.96
+     }
+    },
+    "at_conf_0_3": {
+     "tp": 20066,
+     "fp": 7973,
+     "fn": 18693,
+     "precision": 0.716,
+     "recall": 0.518,
+     "f1": 0.601
+    }
+   }
+  ]
  }
 }
