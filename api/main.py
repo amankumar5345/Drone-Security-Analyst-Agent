@@ -38,6 +38,7 @@ from agent.providers import get_chain  # noqa: E402
 from agent.qa.agent import ask as qa_ask  # noqa: E402
 from agent.schemas import FrameInput, Telemetry  # noqa: E402
 from agent import video as video_agent  # noqa: E402
+from agent import custom_rules  # noqa: E402
 from agent import feedback as owner_feedback  # noqa: E402
 from agent import notify, semantic  # noqa: E402
 
@@ -52,6 +53,7 @@ app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["*"], a
 
 DB = index.bootstrap_live_db()
 owner_feedback.init(DB)
+custom_rules.init(DB)
 LOCK = threading.Lock()
 BOOTED = time.time()
 SANDBOXES: dict[str, dict] = {}
@@ -214,7 +216,7 @@ def create_sandbox(request: Request, body: SandboxBody):
         sid = uuid.uuid4().hex[:8]
         sc = load_scenario(SCENARIOS[body.scenario_id])
         session = AgentSession(f"sbx-{sid}", sc["id"], f"Live: {sc.get('title')}", conn=DB, use_llm=False,
-                               feedback=owner_feedback.list_active(DB))
+                               feedback=owner_feedback.list_active(DB), extra_rules=custom_rules.list_active(DB))
         frames_in = scenario_frames(sc)
         for f in frames_in:
             session.process(f)
@@ -307,7 +309,7 @@ async def stream(request: Request, scenario_id: str, interval: float = Query(1.0
         sid = uuid.uuid4().hex[:8]
         sc = load_scenario(SCENARIOS[scenario_id])
         session = AgentSession(f"live-{sid}", sc["id"], f"Live stream: {sc.get('title')}", conn=DB, use_llm=False,
-                               feedback=owner_feedback.list_active(DB))
+                               feedback=owner_feedback.list_active(DB), extra_rules=custom_rules.list_active(DB))
         frames_in = scenario_frames(sc)
         STREAMS[sid] = {"run_id": session.run_id, "created": time.time(), "active": True}
 
@@ -407,6 +409,77 @@ def undo_feedback(request: Request, feedback_id: str):
     with LOCK:
         if not owner_feedback.undo(DB, feedback_id):
             err("not_found", "Nothing to undo", 404)
+    return {"ok": True}
+
+
+# ---------------- rules in plain English, and what-if testing ----------------
+
+class DraftBody(BaseModel):
+    text: str = Field(min_length=3, max_length=300)
+
+
+class RuleChange(BaseModel):
+    add: list[dict] = Field(default_factory=list, max_length=3)
+    change: dict[str, dict] = Field(default_factory=dict)
+    disable: list[str] = Field(default_factory=list, max_length=20)
+
+
+def _rule_error(e: Exception):
+    err("bad_rule", str(e), 422)
+
+
+@app.get("/api/rules")
+def list_rules():
+    from agent.config import load_rules
+    def sentence(r):
+        try:
+            return custom_rules.describe(r) if r.get("obj_class") in custom_rules.CLASSES else None
+        except Exception:  # noqa: BLE001
+            return None
+    built = [{**{k: r.get(k) for k in ("id", "category", "severity", "trigger", "obj_class", "zones", "window", "dwell_min",
+                                       "visit_count_gte", "actions", "event", "text")}, "sentence": sentence(r)}
+             for r in load_rules()["rules"]]
+    with LOCK:
+        mine = custom_rules.list_active(DB)
+    return {"built_in": built, "custom": mine}
+
+
+@app.post("/api/rules/draft")
+@limiter.limit("20/minute")
+def draft_rule(request: Request, body: DraftBody):
+    try:
+        return custom_rules.draft(body.text)
+    except custom_rules.RuleError as e:
+        _rule_error(e)
+
+
+@app.post("/api/rules/test")
+@limiter.limit(env("RULE_TEST_RATE_LIMIT", "20/minute"))
+def test_rules(request: Request, body: RuleChange):
+    if body.change and any(k not in {r["id"] for r in custom_rules.load_rules()["rules"]} for k in body.change):
+        err("bad_rule", "Unknown rule in change", 422)
+    try:
+        with LOCK:
+            return custom_rules.backtest(body.model_dump())
+    except custom_rules.RuleError as e:
+        _rule_error(e)
+
+
+@app.post("/api/rules/custom")
+@limiter.limit("10/minute")
+def enable_rule(request: Request, rule: dict):
+    try:
+        with LOCK:
+            return custom_rules.enable(DB, rule)
+    except custom_rules.RuleError as e:
+        _rule_error(e)
+
+
+@app.delete("/api/rules/custom/{rule_id}")
+def disable_rule(rule_id: str):
+    with LOCK:
+        if not custom_rules.disable(DB, rule_id):
+            err("not_found", "No such rule switched on", 404)
     return {"ok": True}
 
 

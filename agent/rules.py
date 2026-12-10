@@ -37,6 +37,11 @@ def _as_list(v) -> list:
     return v if isinstance(v, list) else [v]
 
 
+def _between(ts: datetime, a: str, b: str) -> bool:
+    t = ts.strftime("%H:%M")
+    return a <= t < b if a <= b else (t >= a or t < b)     # wraps midnight
+
+
 class RulesEngine:
     def __init__(self, prop: Property, cfg: dict):
         self.prop = prop
@@ -82,7 +87,15 @@ class RulesEngine:
                 continue
             if det.action and det.action in r.get("exclude_actions", []):
                 continue
-            if not self.prop.in_window(ts, r.get("window", "any")):
+            w = r.get("window", "any")
+            if isinstance(w, dict):                       # custom rules: an explicit time range
+                if not _between(ts, w["from"], w["to"]):
+                    continue
+            elif not self.prop.in_window(ts, w):
+                continue
+            if "colors" in r and (ent.sig.get("color") or det.color or "").lower() not in r["colors"]:
+                continue
+            if "subtypes" in r and (ent.sig.get("subtype") or det.subtype or "").lower() not in r["subtypes"]:
                 continue
             if "dwell_min" in r and o.dwell_min < r["dwell_min"]:
                 continue

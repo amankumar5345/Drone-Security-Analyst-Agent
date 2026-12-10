@@ -4,7 +4,7 @@ import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { useData, useRun, useSelectedRun } from "../../lib/data";
 import { isNightRun, spanLabel } from "../../lib/format";
-import { IconAlert, IconAsk, IconChart, IconFilm, IconFlow, IconIndex, IconPlan, IconReplay, IconSettings, IconVisitors, Mark } from "../../components/Icons";
+import { IconAlert, IconAsk, IconChart, IconFilm, IconFlow, IconIndex, IconPlan, IconReplay, IconRules, IconSettings, IconVisitors, Mark } from "../../components/Icons";
 import { ErrorNote } from "../../components/ui";
 import { Topo } from "../../components/fx";
 
@@ -16,6 +16,7 @@ const NAV = [
   ["index", "Frame index", IconIndex],
   ["ask", "Ask", IconAsk],
   ["video", "Real video", IconFilm],
+  ["rules", "Rules", IconRules],
   ["evaluation", "Evaluation", IconChart],
   ["settings", "Settings", IconSettings],
 ];

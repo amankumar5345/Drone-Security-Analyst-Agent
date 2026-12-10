@@ -14,6 +14,7 @@ export const IconFilm = (p) => <S {...p}><rect x="2.5" y="4" width="15" height="
 export const IconChart = (p) => <S {...p}><path d="M3 16.5h14" /><path d="M5.5 13.5v-4M10 13.5V5M14.5 13.5V8" /></S>;
 export const IconSettings = (p) => <S {...p}><path d="M3 6h8M15 6h2M3 14h2M9 14h8" /><circle cx="13" cy="6" r="2" /><circle cx="7" cy="14" r="2" /></S>;
 export const IconFlow = (p) => <S {...p}><rect x="2.5" y="3" width="5" height="4" rx="1" /><rect x="12.5" y="3" width="5" height="4" rx="1" /><rect x="7.5" y="13" width="5" height="4" rx="1" /><path d="M7.5 5h5M5 7v3h10V7M10 10v3" /></S>;
+export const IconRules = (p) => <S {...p}><path d="M5 3.5h10v13H5z" /><path d="M7.5 7h5M7.5 10h5M7.5 13h3" /></S>;
 export const IconPlay = (p) => <S {...p}><path d="M6 4l10 6-10 6z" fill="currentColor" /></S>;
 export const IconPause = (p) => <S {...p}><path d="M6.5 4v12M13.5 4v12" strokeWidth="2.4" /></S>;
 export const IconBack = (p) => <S {...p}><path d="M15 15L9 10l6-5M5 5v10" /></S>;

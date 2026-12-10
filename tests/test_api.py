@@ -11,22 +11,6 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 
 
-@pytest.fixture(scope="module")
-def client(tmp_path_factory):
-    if not (ROOT / "db" / "seed.sqlite").exists():
-        subprocess.run([sys.executable, str(ROOT / "scripts" / "build.py")], check=True)
-    os.environ["DB_LIVE_PATH"] = str(tmp_path_factory.mktemp("db") / "live.sqlite")
-    os.environ["MEDIA_DIR"] = str(tmp_path_factory.mktemp("media"))
-    for k in ("GEMINI_API_KEY", "GROQ_API_KEY"):
-        os.environ[k] = ""
-    os.environ["STREAM_RATE_LIMIT"] = "100/minute"
-    os.environ["UPLOAD_RATE_LIMIT"] = "100/minute"
-    from fastapi.testclient import TestClient
-
-    from api.main import app
-    return TestClient(app)
-
-
 def test_health(client):
     h = client.get("/health").json()
     assert h["status"] == "ok" and h["frames_indexed"] > 50

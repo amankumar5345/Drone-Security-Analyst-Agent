@@ -238,6 +238,22 @@ compensates the drone's own movement between frames.
 VisDrone-VID. It produces one file; install it with
 `python scripts/import_detector.py vigil-detector.zip`, then `python scripts/build.py` and push.
 
+## Rules in plain English, and what-if testing
+Console → **Rules** (`agent/custom_rules.py`, `/api/rules/*`).
+- **Write a rule** the way you'd tell a guard: "alert me if anyone is near the shed after 9 pm", "tell me
+  when a red truck comes back", "an unknown car parked in visitor parking between 10 pm and 6 am". A free LLM
+  drafts it when a key is set, otherwise a built-in parser handles common phrasings. Either way the draft is
+  checked against a strict schema (object types, zones, actions, colours, vehicle types, times, durations,
+  visit counts), so a model can never add a rule the engine does not understand; anything else is refused
+  with a plain reason. The page shows the rule back as one sentence.
+- **What-if:** before a rule goes live, every scenario is run with and without it (about half a second), and
+  the page lists each alert it would add or remove, marked "correct alert lost" or "false alarm gone" against
+  the hand-written answers, with precision, recall and F1 before and after. The same works for the built-in
+  rules: change a threshold, time window or severity, or switch a rule off, and see the effect. For example,
+  raising the loitering threshold from 3 to 10 minutes loses 3 correct alerts (recall 100% → 85%).
+- **Switch it on:** your rules apply to new live runs and streams, like owner feedback; saved runs and the
+  published evaluation never change.
+
 ## Real footage: scene mode (uploads and saved real runs)
 Scenarios describe a known house. Real video does not, so real footage runs through a separate engine,
 `agent/scene.py`, that builds everything from the clip itself. The scenarios are untouched.

@@ -34,7 +34,8 @@ class AgentSession:
     """
 
     def __init__(self, run_id: str, scenario_id: str, title: str = "", conn=None, mode: str = "agent",
-                 use_llm: bool = False, spatial: bool = True, feedback: list[dict] | None = None):
+                 use_llm: bool = False, spatial: bool = True, feedback: list[dict] | None = None,
+                 rules_cfg: dict | None = None, extra_rules: list[dict] | None = None):
         self.run_id, self.scenario_id, self.title, self.mode = run_id, scenario_id, title, mode
         self.conn = conn
         self.use_llm = use_llm
@@ -43,7 +44,9 @@ class AgentSession:
             # owner feedback changes the allowlist: give this session its own copy of the cached config
             import copy
             self.prop = type(self.prop)(raw=copy.deepcopy(self.prop.raw), zones=self.prop.zones)
-        rules_cfg = load_rules()
+        rules_cfg = rules_cfg or load_rules()
+        if extra_rules:                                   # the owner's switched-on custom rules
+            rules_cfg = {**rules_cfg, "rules": list(rules_cfg["rules"]) + list(extra_rules)}
         memory = mode != "baseline"
         self.tracker = Tracker(self.prop, run_id, memory=memory, spatial=spatial)
         self.telemetry = TelemetryMonitor(self.prop)
@@ -274,11 +277,12 @@ def scenario_frames(sc: dict) -> list[FrameInput]:
     return out
 
 
-def run_scenario(sc: dict, conn=None, mode: str = "agent", use_llm: bool = False, run_id: str | None = None) -> dict:
+def run_scenario(sc: dict, conn=None, mode: str = "agent", use_llm: bool = False, run_id: str | None = None,
+                 rules_cfg: dict | None = None) -> dict:
     run_id = run_id or f"{sc['id']}.{mode}"
     if conn is not None:
         index.delete_run(conn, run_id)
-    s = AgentSession(run_id, sc["id"], sc.get("title", sc["id"]), conn=conn, mode=mode, use_llm=use_llm)
+    s = AgentSession(run_id, sc["id"], sc.get("title", sc["id"]), conn=conn, mode=mode, use_llm=use_llm, rules_cfg=rules_cfg)
     frames = []
     for f in scenario_frames(sc):
         frames.append(s.process(f))
