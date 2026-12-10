@@ -552,9 +552,15 @@ def _live(sid: str) -> dict:
     return st
 
 
-def _finish_live(sid: str) -> dict:
+def _finish_live(sid: str, save: bool = True) -> dict:
     st = LIVE.pop(sid)
     s = st["session"]
+    if not save:
+        # watched live from Replay and not kept: drop the session and its frames
+        shutil.rmtree(MEDIA / st["jid"], ignore_errors=True)
+        index.delete_run(DB, s.run_id)
+        DB.commit()
+        return {"run_id": None, "frames": len(s.frames_out), "saved": False}
     if not s.frames_out:
         return {"run_id": None, "frames": 0}
     b = s.finish()
@@ -637,10 +643,10 @@ def live_look(request: Request, sid: str, body: LiveLook):
 
 
 @app.post("/api/live/{sid}/finish")
-def live_finish(sid: str):
+def live_finish(sid: str, save: bool = True):
     with LOCK:
         _live(sid)
-        return _finish_live(sid)
+        return _finish_live(sid, save)
 
 
 # ---------------- uploaded video ----------------

@@ -256,6 +256,18 @@ def test_live_session_logs_and_alerts_as_frames_arrive(client, monkeypatch):
     assert client.post(f"/api/live/{sid}/frames", json={"t_s": 9}).status_code == 404
 
 
+def test_live_session_watched_from_replay_can_be_discarded(client):
+    s = client.post("/api/live/sessions", json={"name": "Replayed clip", "source": "file"}).json()
+    sid, run_id = s["session_id"], s["run_id"]
+    for i in range(3):
+        client.post(f"/api/live/{sid}/frames", json={"t_s": i, "detections": [{"class": "car", "score": 0.7, "bbox": [60, 60, 30, 18]}],
+                                                     "image": _jpeg()})
+    r = client.post(f"/api/live/{sid}/finish?save=false").json()
+    assert r["run_id"] is None and r["saved"] is False and r["frames"] == 3
+    assert client.get(f"/api/runs/{run_id}/bundle").status_code == 404            # nothing kept: no run, no frames
+    assert client.post(f"/api/live/{sid}/frames", json={"t_s": 9}).status_code == 404
+
+
 def test_live_look_without_a_vision_model_says_so(client):
     sid = client.post("/api/live/sessions", json={"source": "file"}).json()["session_id"]
     r = client.post(f"/api/live/{sid}/look", json={"t_s": 0, "image": _jpeg()})

@@ -1,11 +1,14 @@
 /* Live analysis: a video file, a camera or a shared screen, analysed while it plays.
    Boxes are drawn on every object the detector finds; the agent's log and alerts appear at the
    moment they happen; every few seconds the vision model says what it sees. Stopping saves the
-   session as a run, so Replay, Overview, Alerts and Ask all work on it. */
+   session as a run, so Replay, Overview, Alerts and Ask all work on it.
+
+   Replay embeds it too (props clip, defaults, embedded): the stored clip is analysed again live,
+   with the areas and start time of the saved run, and kept as a new run only if asked. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { api, useData } from "../../lib/data";
+import { API, api, useData } from "../../lib/data";
 import { sevColor } from "../../lib/format";
 import { loadYolo } from "../../lib/yoloDetector";
 import { runEngine } from "../../lib/liveEngine";
@@ -32,17 +35,17 @@ function still(video) {
   return c.toDataURL("image/jpeg", 0.8);
 }
 
-export default function LiveAnalyze() {
+export default function LiveAnalyze({ clip = null, defaults = null, embedded = false }) {
   const { health } = useData();
   const online = health.state === "online";
   const vision = !!health.data?.vision;
   const [source, setSource] = useState("file");
-  const [file, setFile] = useState(null);
+  const [file, setFile] = useState(clip);
   const [stream, setStream] = useState(null);
   const [preview, setPreview] = useState(null);         // still image for drawing areas on a live source
-  const [areas, setAreas] = useState([]);
-  const [opts, setOpts] = useState({ detector: "both", start: nowHHMM(), vision: true });
-  const [phase, setPhase] = useState("setup");          // setup | running | saving | done
+  const [areas, setAreas] = useState(defaults?.areas || []);
+  const [opts, setOpts] = useState({ detector: "both", start: defaults?.start || nowHHMM(), vision: true });
+  const [phase, setPhase] = useState("setup");          // setup | running | stopped (embedded) | saving | done
   const [err, setErr] = useState(null);
   const [result, setResult] = useState(null);
 
@@ -59,13 +62,23 @@ export default function LiveAnalyze() {
   const stopEngine = useRef(null);
   const t0 = useRef(0);
 
-  useEffect(() => () => { stopEngine.current?.(); stream?.getTracks().forEach((t) => t.stop()); }, []); // eslint-disable-line
-  useEffect(() => { setAreas([]); setPreview(null); }, [file, source]);
+  useEffect(() => () => {
+    stopEngine.current?.(); stream?.getTracks().forEach((t) => t.stop());
+    // leaving mid-session (e.g. switching Replay back): close it so it doesn't hold a server slot
+    if (session.current && !session.current.closed) {
+      fetch(`${API}/api/live/${session.current.session_id}/finish?save=false`, { method: "POST", keepalive: true }).catch(() => {});
+    }
+  }, []); // eslint-disable-line
+  const fromRun = file && file === clip;               // the saved run's own clip: keep its areas and start time
+  useEffect(() => { setAreas(fromRun ? defaults?.areas || [] : []); setPreview(null); }, [file, source]); // eslint-disable-line
   // a camera file's timestamp is usually close to when it was recorded: use it as the clip's clock time
   useEffect(() => {
-    if (file?.lastModified) setOpts((o) => ({ ...o, start: new Date(file.lastModified).toTimeString().slice(0, 5) }));
-  }, [file]);
+    if (fromRun && defaults?.start) setOpts((o) => ({ ...o, start: defaults.start }));
+    else if (file?.lastModified) setOpts((o) => ({ ...o, start: new Date(file.lastModified).toTimeString().slice(0, 5) }));
+  }, [file]); // eslint-disable-line
   const fileUrl = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
+  useEffect(() => () => { if (fileUrl) URL.revokeObjectURL(fileUrl); }, [fileUrl]);
+  const fileName = (file?.name || defaults?.name || "Video").replace(/\.[^.]+$/, "");
 
   const openStream = async (kind) => {
     setErr(null);
@@ -114,7 +127,7 @@ export default function LiveAnalyze() {
     let s;
     try {
       s = await api("/api/live/sessions", { method: "POST", body: {
-        name: source === "file" ? file.name.replace(/\.[^.]+$/, "") : source === "camera" ? "Live camera" : "Shared screen",
+        name: source === "file" ? fileName : source === "camera" ? "Live camera" : "Shared screen",
         source, detector: opts.detector === "yolo-coco" ? "yolo-coco" : "yolo-visdrone", start: source === "file" ? opts.start : nowHHMM(),
         width: 512, height: Math.round(512 * (h / w)), areas } });
     } catch (e) { return setErr(e.message); }
@@ -157,14 +170,24 @@ export default function LiveAnalyze() {
     stopEngine.current?.(); stopEngine.current = null;
     show.current?.pause(); lead.current?.pause();
     if (!session.current) return;
+    if (embedded) { setPhase("stopped"); return; }      // Replay: ask whether to keep it
+    await finish(true);
+  };
+
+  const finish = async (save) => {
     setPhase("saving");
     await new Promise((r) => setTimeout(r, 600));       // let the last frames reach the agent
     try {
-      const r = await api(`/api/live/${session.current.session_id}/finish`, { method: "POST" });
+      const r = await api(`/api/live/${session.current.session_id}/finish${save ? "" : "?save=false"}`, { method: "POST" });
+      session.current.closed = true;
       if (r.run_id && source === "file") await saveVideo(r.run_id, file);
+      if (!save) { setPhase("setup"); return; }
       setResult(r);
       setPhase("done");
-    } catch (e) { setErr(e.message); setPhase("done"); }
+    } catch (e) {
+      session.current.closed = true;                   // expired on the server: nothing left to close
+      setErr(e.message); setPhase(save ? "done" : "setup");
+    }
     stream?.getTracks().forEach((t) => t.stop());
   };
 
@@ -224,15 +247,20 @@ export default function LiveAnalyze() {
   return (
     <div>
       {phase === "setup" && (
-        <section className="panel panel-pad" data-tour="video" style={{ display: "grid", gap: 18, marginBottom: 28 }}>
-          <div className="source-pick" role="radiogroup" aria-label="What to analyse">
+        <section className="panel panel-pad" data-tour={embedded ? undefined : "video"} style={{ display: "grid", gap: 18, marginBottom: 28 }}>
+          {embedded && (
+            <p style={{ margin: 0 }}>{clip
+              ? "Play this clip again with the agent analysing it live: boxes on every object, the vision model looking every few seconds, and the log and alerts appearing as they happen. The areas and start time from the saved run are filled in; change them if you like."
+              : "The original clip isn’t stored in this browser. Choose the same file to watch it analysed live."}</p>
+          )}
+          {!embedded && <div className="source-pick" role="radiogroup" aria-label="What to analyse">
             {SOURCES.map(([k, t, d]) => (
               <button key={k} role="radio" aria-checked={source === k} className={source === k ? "on" : ""} onClick={() => setSource(k)}>
                 <b>{t}</b><span className="small muted">{d}</span>
               </button>
             ))}
-          </div>
-          {source === "file" ? (
+          </div>}
+          {source === "file" && embedded && clip ? null : source === "file" ? (
             <label className="drop" onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f) setFile(f); }}>
               <input type="file" accept="video/*" onChange={(e) => setFile(e.target.files?.[0] || null)} />
@@ -274,7 +302,7 @@ export default function LiveAnalyze() {
           )}
           {err && <p style={{ color: "var(--heat-high)", margin: 0 }}>{err}</p>}
           <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-            <button className="btn" onClick={start} disabled={!online || (source === "file" ? !file : !stream)}>Start live analysis</button>
+            <button className="btn" onClick={start} disabled={!online || (source === "file" ? !file : !stream)}>{embedded ? "Play live" : "Start live analysis"}</button>
             {!online && <span className="small muted">Waiting for the agent server to wake up.</span>}
             {now.status && <span className="small muted">{now.status}</span>}
           </div>
@@ -297,8 +325,8 @@ export default function LiveAnalyze() {
             {phase === "running" && <span className="trace-status"><span className="live-dot on" /> Live {mmss(now.t)}{now.rate ? `, ${now.rate.toFixed(1)} detector passes a second` : ""}</span>}
           </div>
           <div className="controls">
-            {phase === "running" && <button className="btn" onClick={stop}>Stop and save</button>}
-            {phase === "saving" && <span className="muted">Saving the session as a run</span>}
+            {phase === "running" && <button className="btn" onClick={stop}>{embedded ? "Stop" : "Stop and save"}</button>}
+            {phase === "saving" && <span className="muted">Closing the session</span>}
             {phase === "running" && <span className="small muted">{now.sent} frames sent to the agent{now.status ? `. ${now.status}` : ""}</span>}
           </div>
           {phase === "running" && (
@@ -317,6 +345,16 @@ export default function LiveAnalyze() {
           {now.visionNote && <p className="small muted">{now.visionNote}</p>}
         </div>
         <aside className="live-side">
+          {phase === "stopped" && (
+            <div className="panel panel-pad" style={{ marginBottom: 14 }}>
+              <h2 className="d-4" style={{ margin: "0 0 6px" }}>Live analysis stopped</h2>
+              <p style={{ margin: "0 0 10px" }}>Keep this pass as a new run, with its own log, alerts and what the vision model saw, or let it go. The saved run you came from stays as it is.</p>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button className="btn small" onClick={() => finish(true)}>Save as a new run</button>
+                <button className="btn small ghost" onClick={() => finish(false)}>Discard</button>
+              </div>
+            </div>
+          )}
           {phase === "done" && result && (
             <div className="panel panel-pad" style={{ marginBottom: 14 }}>
               <h2 className="d-4" style={{ margin: "0 0 6px" }}>Saved</h2>

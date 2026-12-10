@@ -6,7 +6,9 @@
    frame it was found in (lib/liveTrace.js). Without the clip on this device, the main panel shows
    the analysed frames themselves, one per second, with the agent's boxes exactly in place.
    Side panel: the analysed frames as photos, with the agent's boxes.
-   Below: the map built from the video, the agent's log and its alerts, all following the playhead. */
+   Below: the map built from the video, the agent's log and its alerts, all following the playhead.
+   Live: the same clip analysed again as it plays (LiveAnalyze), with the vision model and the
+   agent answering in real time. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
@@ -17,6 +19,7 @@ import { boxesAt, detectFrame, makeTracker, trailsAt } from "../../lib/liveTrace
 import { detectYolo, loadYolo } from "../../lib/yoloDetector";
 import SceneMap, { eventTime, frameTimes } from "../../components/SceneMap";
 import { DetChips, FrameImage, Sev, useToasts } from "../../components/ui";
+import LiveAnalyze from "./LiveAnalyze";
 import { IconBack, IconPause, IconPlay } from "../../components/Icons";
 
 const KIND = { DRONE: "Drone", ARRIVALS: "Arrived", FIRST_SEEN: "Arrived", EXITED: "Left", DWELL: "Stayed", MOVED: "Moving",
@@ -177,6 +180,19 @@ export default function SceneReplay({ run }) {
   const [t, setT] = useState(start);
   const [playing, setPlaying] = useState(() => !(atParam > 0));
   const [clip, setClip] = useState(undefined);         // undefined: checking, null: not on this device
+  const [blob, setBlob] = useState(null);
+  const [mode, setMode] = useState(() => (new URLSearchParams(window.location.search).get("mode") === "live" ? "live" : "recorded"));
+  const pickMode = (m) => {
+    setMode(m); setPlaying(false);
+    const q = new URLSearchParams(window.location.search);
+    if (m === "live") q.set("mode", "live"); else q.delete("mode");
+    window.history.replaceState(null, "", `${window.location.pathname}?${q}`);
+  };
+  const defaults = useMemo(() => ({
+    areas: (sc.areas || []).map(({ name, kind, rect }) => ({ name, kind, rect })),
+    start: run.frames[0]?.ts?.slice(11, 16) || null,
+    name: run.scenario?.title || run.title || "Video",
+  }), [run, sc]);
   const [trace, setTrace] = useState(true);
   const [seekTo, setSeekTo] = useState(() => (start ? { t: start } : null));
   const [push, toasts] = useToasts();
@@ -187,7 +203,7 @@ export default function SceneReplay({ run }) {
     let url = null, alive = true;
     loadVideo(run.run_id).then((blob) => {
       if (!alive) return;
-      if (blob) { url = URL.createObjectURL(blob); setClip(url); } else setClip(null);
+      if (blob) { url = URL.createObjectURL(blob); setClip(url); setBlob(blob); } else setClip(null);
     });
     return () => { alive = false; if (url) URL.revokeObjectURL(url); };
   }, [run.run_id]);
@@ -237,9 +253,20 @@ export default function SceneReplay({ run }) {
       <div className="page-head">
         <div>
           <h1 className="d-2">Replay</h1>
-          <p className="lede">Your footage as the agent saw it: the video with every object traced, the frames it analysed, the map it built, and what it logged and flagged.</p>
+          <p className="lede">{mode === "live"
+            ? "Your footage analysed again as it plays: boxes on every object, the vision model looking every few seconds, and the agent’s log and alerts appearing the moment they happen."
+            : "Your footage as the agent saw it: the video with every object traced, the frames it analysed, the map it built, and what it logged and flagged."}</p>
+        </div>
+        <div className="speed mode-pick" role="group" aria-label="How to watch">
+          <button className={mode === "recorded" ? "on" : ""} onClick={() => pickMode("recorded")}>Recorded analysis</button>
+          <button className={mode === "live" ? "on" : ""} onClick={() => pickMode("live")}><span className={`live-dot${mode === "live" ? " on" : ""}`} /> Live</button>
         </div>
       </div>
+
+      {mode === "live" ? (
+        clip === undefined ? <div className="skel" style={{ height: 320 }} /> :
+          <LiveAnalyze key={run.run_id} clip={blob} defaults={defaults} embedded />
+      ) : (<>
 
       <div className="scene-top">
         <div>
@@ -347,6 +374,7 @@ export default function SceneReplay({ run }) {
           ))}
         </section>
       </div>
+      </>)}
       {toasts}
     </div>
   );

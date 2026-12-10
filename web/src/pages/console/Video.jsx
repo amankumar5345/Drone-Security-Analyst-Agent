@@ -76,6 +76,7 @@ function SavedFootage() {
               <span style={{ flex: "1 1 240px" }}><span className="t">{s.title}</span><span className="small muted" style={{ display: "block" }}>{s.one_sentence}</span></span>
               <span style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
                 <Link className="btn small" to={`/console/replay?run=${s.id}`}>Replay</Link>
+                <Link className="btn small ghost" to={`/console/replay?run=${s.id}&mode=live`}>Watch live</Link>
                 <Link className="btn small ghost" to={`/console/ask?run=${s.id}`}>Ask</Link>
               </span>
             </span>
@@ -100,6 +101,7 @@ function Results({ runId }) {
           <p className="small muted">{run.frames.length} frames analysed with {run.stats.detector === "yolo-visdrone" ? "the drone-trained YOLOv8n" : "COCO-SSD"}. {run.stats.captions ? `${run.stats.captions} key frames described by the vision model.` : "Descriptions come from the detector; add a free Gemini key on the server for richer captions."}</p>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 12 }}>
             <Link className="btn" to={`/console/replay${q}`}>Replay on the plan</Link>
+            <Link className="btn ghost" to={`/console/replay${q}&mode=live`}>Watch it live</Link>
             <Link className="btn ghost" to={`/console/ask${q}`}>Ask about this video</Link>
             <Link className="btn ghost" to={`/console/index${q}`}>Search its frames</Link>
             <Link className="btn ghost" to={`/console/report${q}`}>Incident report</Link>
