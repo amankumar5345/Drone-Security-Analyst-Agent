@@ -736,3 +736,5 @@ canvas.scene-boxes { position: absolute; inset: 0; width: 100%; height: 100%; po
 @media (max-width: 980px) { .live-grid { grid-template-columns: 1fr; } .live-side { max-height: none; } }
 .mode-pick { margin-left: auto; }
 .mode-pick button { display: inline-flex; align-items: center; gap: 7px; padding: 9px 14px; font-size: 14px; }
+.log li.summary { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.log li.summary .muted { color: var(--ink); font-weight: 600; }

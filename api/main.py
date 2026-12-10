@@ -90,12 +90,17 @@ def _vision_on() -> bool:
     return vision.available()
 
 
+def _vision_status() -> list[dict]:
+    from agent import vision
+    return vision.status()
+
+
 @app.get("/health")
 def health():
     n = DB.execute("SELECT count(*) FROM frames").fetchone()[0]
     return {"status": "ok", "uptime_s": int(time.time() - BOOTED), "frames_indexed": n,
             "runs": DB.execute("SELECT count(*) FROM runs").fetchone()[0], "sandboxes": len(SANDBOXES), "streams": sum(1 for x in STREAMS.values() if x["active"]),
-            "video_jobs": len(JOBS), "phone_alerts": notify.enabled(), "vision": _vision_on(), "live_sessions": len(LIVE),
+            "video_jobs": len(JOBS), "phone_alerts": notify.enabled(), "vision": _vision_on(), "vision_models": _vision_status(), "live_sessions": len(LIVE),
             "meaning_search": "embeddings" if env("GEMINI_EMBED_MODEL") and get_chain().available else "concepts",
             "llm": {"enabled": get_chain().available, "providers": get_chain().status()}}
 
@@ -587,8 +592,10 @@ def live_start(request: Request, body: LiveStart):
         jid = uuid.uuid4().hex[:10]
         (MEDIA / jid).mkdir(parents=True, exist_ok=True)
         start = video_agent.parse_start(body.start)
+        # no start time given (e.g. a downloaded clip): the recording time is unknown, so no after-hours alerts
         s = SceneSession(f"vid-{jid}", body.name, body.width, body.height, start, conn=DB,
-                         areas=[a.model_dump() for a in body.areas], interval_s=1.0, detector=body.detector)
+                         areas=[a.model_dump() for a in body.areas], interval_s=1.0, detector=body.detector,
+                         clock_known=bool(body.start))
         LIVE[jid] = {"session": s, "jid": jid, "source": body.source, "n": 0, "touched": time.time(), "last_look": 0.0}
     return {"session_id": jid, "run_id": s.run_id, "vision": vision.available(), "vision_per_minute": vision.per_minute()}
 

@@ -8,6 +8,7 @@ else is dropped. A shared rate limit keeps the free quota safe across all viewer
 
 Configuration (server environment):
     GEMINI_API_KEY + GEMINI_VISION_MODEL (or GEMINI_MODEL; Flash models see images)
+    GEMINI_VISION_FALLBACKS: other Flash models to try when that one is overloaded (comma-separated)
     GROQ_API_KEY + GROQ_VISION_MODEL (a vision-capable model id from the Groq console)
 """
 from __future__ import annotations
@@ -47,12 +48,31 @@ def providers() -> list[Provider]:
     out = []
     gm = env("GEMINI_VISION_MODEL") or env("GEMINI_MODEL")
     if env("GEMINI_API_KEY") and gm:
-        out.append(Provider("gemini", env("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/"),
-                            env("GEMINI_API_KEY"), gm, timeout=25))
+        # the newest Flash model is often "overloaded" (503) on the free tier: fall back to older ones
+        extra = (env("GEMINI_VISION_FALLBACKS", "gemini-3.7-flash,gemini-2.5-flash") or "").split(",")
+        for m in [gm] + [x.strip() for x in extra if x.strip() and x.strip() != gm]:
+            out.append(_provider("gemini", env("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/"),
+                                 env("GEMINI_API_KEY"), m))
     if env("GROQ_API_KEY") and env("GROQ_VISION_MODEL"):
-        out.append(Provider("groq", env("GROQ_BASE_URL", "https://api.groq.com/openai/v1"),
-                            env("GROQ_API_KEY"), env("GROQ_VISION_MODEL"), timeout=25))
+        out.append(_provider("groq", env("GROQ_BASE_URL", "https://api.groq.com/openai/v1"),
+                             env("GROQ_API_KEY"), env("GROQ_VISION_MODEL")))
     return out
+
+
+_cache: dict[tuple, Provider] = {}
+_dead: dict[str, float] = {}          # model -> until when it is skipped (unknown model, bad request)
+RETRY = (429, 500, 502, 503, 504)
+
+
+def _provider(name, base, key, model) -> Provider:
+    k = (name, base, key, model)
+    if k not in _cache:                 # keep clients (and their status) between calls
+        _cache[k] = Provider(name, base, key, model, timeout=20)
+    return _cache[k]
+
+
+def status() -> list[dict]:
+    return [{"name": p.name, "model": p.model, "status": p.last_status, "latency_ms": p.last_latency_ms} for p in providers()]
 
 
 def available() -> bool:
@@ -109,14 +129,28 @@ def clean(raw: dict) -> dict:
 def look(image_data_url: str, context: str = "") -> dict:
     """Ask the vision model about one frame. Returns {scene, objects, events, model} or raises."""
     errors = []
+    msgs = [{"role": "system", "content": PROMPT % ", ".join(EVENT_TYPES)},
+            {"role": "user", "content": [{"type": "text", "text": context or "Frame from a drone video."},
+                                         {"type": "image_url", "image_url": {"url": image_data_url}}]}]
+    t0 = time.time()
     for p in providers():
-        try:
-            text = p.chat([{"role": "system", "content": PROMPT % ", ".join(EVENT_TYPES)},
-                           {"role": "user", "content": [{"type": "text", "text": context or "Frame from a drone video."},
-                                                        {"type": "image_url", "image_url": {"url": image_data_url}}]}],
-                          json_mode=True, temperature=0.1)
-            content = text.choices[0].message.content if hasattr(text, "choices") else text
-            return {**clean(_loads(content)), "model": f"{p.name}:{p.model}"}
-        except Exception as e:  # noqa: BLE001 — try the next provider
-            errors.append(f"{p.name}: {type(e).__name__}")
+        if _dead.get(p.model, 0) > time.time():
+            continue
+        for attempt in (1, 2):
+            if time.time() - t0 > 40:                   # the browser is waiting; give up on this frame
+                break
+            try:
+                text = p.chat(msgs, json_mode=True, temperature=0.1)
+                content = text.choices[0].message.content if hasattr(text, "choices") else text
+                return {**clean(_loads(content)), "model": f"{p.name}:{p.model}"}
+            except Exception as e:  # noqa: BLE001 — retry once if busy, then the next model
+                code = getattr(e, "status_code", None)
+                errors.append(f"{p.model}: {code or type(e).__name__}")
+                if code == 404:                         # no such model on this key: skip it for an hour
+                    _dead[p.model] = time.time() + 3600
+                    break
+                if code in RETRY and attempt == 1:
+                    time.sleep(1.5)
+                    continue
+                break
     raise RuntimeError("vision model unavailable (" + "; ".join(errors) + ")" if errors else "no vision model configured")

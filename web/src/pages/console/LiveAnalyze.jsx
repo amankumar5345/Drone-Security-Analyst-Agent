@@ -26,7 +26,11 @@ const SOURCES = [
   ["screen", "Screen or window", "Share the drone app’s live view or a stream playing in a tab"],
 ];
 const KIND = { DRONE: "Drone", ARRIVALS: "Arrived", FIRST_SEEN: "Arrived", EXITED: "Left", DWELL: "Stayed", MOVED: "Moving",
-  SCENE: "Vision", SEEN: "Vision", VISION: "Vision" };
+  SCENE: "Vision", SEEN: "Vision", VISION: "Vision", SUMMARY: "Scene" };
+// a file's date is when it was saved on this computer: for a clip downloaded or copied just now that
+// says nothing about when it was filmed, so the recording time is left unknown (no after-hours alerts)
+const recordedAt = (f) => (f?.lastModified && Date.now() - f.lastModified > 6 * 3600 * 1000
+  ? new Date(f.lastModified).toTimeString().slice(0, 5) : "");
 
 function still(video) {
   const c = document.createElement("canvas");
@@ -44,7 +48,7 @@ export default function LiveAnalyze({ clip = null, defaults = null, embedded = f
   const [stream, setStream] = useState(null);
   const [preview, setPreview] = useState(null);         // still image for drawing areas on a live source
   const [areas, setAreas] = useState(defaults?.areas || []);
-  const [opts, setOpts] = useState({ detector: "both", start: defaults?.start || nowHHMM(), vision: true });
+  const [opts, setOpts] = useState({ detector: "both", start: defaults?.start || "", vision: true });
   const [phase, setPhase] = useState("setup");          // setup | running | stopped (embedded) | saving | done
   const [err, setErr] = useState(null);
   const [result, setResult] = useState(null);
@@ -60,6 +64,8 @@ export default function LiveAnalyze({ clip = null, defaults = null, embedded = f
   const [aspect, setAspect] = useState(16 / 9);          // the overlay must have the video's exact shape
   const fit = (e) => { const v = e.currentTarget; if (v.videoWidth) setAspect(v.videoWidth / v.videoHeight); };
   const stopEngine = useRef(null);
+  const settle = useRef(null);
+  const starting = useRef(false);
   const t0 = useRef(0);
 
   useEffect(() => () => {
@@ -73,8 +79,8 @@ export default function LiveAnalyze({ clip = null, defaults = null, embedded = f
   useEffect(() => { setAreas(fromRun ? defaults?.areas || [] : []); setPreview(null); }, [file, source]); // eslint-disable-line
   // a camera file's timestamp is usually close to when it was recorded: use it as the clip's clock time
   useEffect(() => {
-    if (fromRun && defaults?.start) setOpts((o) => ({ ...o, start: defaults.start }));
-    else if (file?.lastModified) setOpts((o) => ({ ...o, start: new Date(file.lastModified).toTimeString().slice(0, 5) }));
+    if (fromRun) setOpts((o) => ({ ...o, start: defaults?.start || "" }));
+    else if (file) setOpts((o) => ({ ...o, start: recordedAt(file) }));
   }, [file]); // eslint-disable-line
   const fileUrl = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
   useEffect(() => () => { if (fileUrl) URL.revokeObjectURL(fileUrl); }, [fileUrl]);
@@ -113,6 +119,12 @@ export default function LiveAnalyze({ clip = null, defaults = null, embedded = f
   };
 
   const start = async () => {
+    if (starting.current) return;                    // one session per press, even on a double click
+    starting.current = true;
+    try { await begin(); } finally { starting.current = false; }
+  };
+
+  const begin = async () => {
     setErr(null);
     const v = show.current;
     if (source === "file" && !file) return setErr("Choose a video file first.");
@@ -128,7 +140,7 @@ export default function LiveAnalyze({ clip = null, defaults = null, embedded = f
     try {
       s = await api("/api/live/sessions", { method: "POST", body: {
         name: source === "file" ? fileName : source === "camera" ? "Live camera" : "Shared screen",
-        source, detector: opts.detector === "yolo-coco" ? "yolo-coco" : "yolo-visdrone", start: source === "file" ? opts.start : nowHHMM(),
+        source, detector: opts.detector === "yolo-coco" ? "yolo-coco" : "yolo-visdrone", start: source === "file" ? opts.start || null : nowHHMM(),
         width: 512, height: Math.round(512 * (h / w)), areas } });
     } catch (e) { return setErr(e.message); }
     session.current = s;
@@ -142,7 +154,7 @@ export default function LiveAnalyze({ clip = null, defaults = null, embedded = f
     }
     const isFile = source === "file";
     let sent = 0;
-    stopEngine.current = runEngine({
+    const eng = runEngine({
       session: s.session_id, det, extra, source,
       read: () => (isFile ? lead.current : show.current),
       clock: () => (isFile ? lead.current.currentTime : (performance.now() - t0.current) / 1000),
@@ -164,6 +176,8 @@ export default function LiveAnalyze({ clip = null, defaults = null, embedded = f
       },
       onStatus: (m) => setNow((n) => ({ ...n, status: m })),
     });
+    stopEngine.current = eng;
+    settle.current = eng.settle;
   };
 
   const stop = async () => {
@@ -177,6 +191,11 @@ export default function LiveAnalyze({ clip = null, defaults = null, embedded = f
   const finish = async (save) => {
     setPhase("saving");
     await new Promise((r) => setTimeout(r, 600));       // let the last frames reach the agent
+    if (save && settle.current) {                      // and the vision model's last answer
+      setNow((n) => ({ ...n, status: "Waiting for the vision model’s last answer" }));
+      await settle.current();
+      setNow((n) => ({ ...n, status: null }));
+    }
     try {
       const r = await api(`/api/live/${session.current.session_id}/finish${save ? "" : "?save=false"}`, { method: "POST" });
       session.current.closed = true;
@@ -291,9 +310,15 @@ export default function LiveAnalyze({ clip = null, defaults = null, embedded = f
               </select>
             </label>
             {source === "file" && (
-              <label className="field"><span>Clip starts at (from the file; used for after-hours alerts)</span>
-                <input className="input" type="time" value={opts.start} onChange={(e) => setOpts({ ...opts, start: e.target.value })} />
-              </label>
+              <div className="field"><span>When it was recorded (for after-hours alerts)</span>
+                <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                  <input className="input" type="time" value={opts.start} aria-label="Recording start time"
+                    onChange={(e) => setOpts({ ...opts, start: e.target.value })} style={{ flex: 1 }} />
+                  <label className="small" style={{ display: "inline-flex", gap: 6, alignItems: "center", whiteSpace: "nowrap" }}>
+                    <input type="checkbox" checked={!opts.start} onChange={(e) => setOpts({ ...opts, start: e.target.checked ? "" : "12:00" })} /> Not known
+                  </label>
+                </div>
+              </div>
             )}
           </div>
           {!vision && online && (
@@ -326,7 +351,7 @@ export default function LiveAnalyze({ clip = null, defaults = null, embedded = f
           </div>
           <div className="controls">
             {phase === "running" && <button className="btn" onClick={stop}>{embedded ? "Stop" : "Stop and save"}</button>}
-            {phase === "saving" && <span className="muted">Closing the session</span>}
+            {phase === "saving" && <span className="muted">{now.status || "Closing the session"}</span>}
             {phase === "running" && <span className="small muted">{now.sent} frames sent to the agent{now.status ? `. ${now.status}` : ""}</span>}
           </div>
           {phase === "running" && (
@@ -387,7 +412,7 @@ export default function LiveAnalyze({ clip = null, defaults = null, embedded = f
           <p className="label" style={{ margin: "0 0 6px" }}>Agent log</p>
           <ul className="log live-log">
             {feed.events.length === 0 ? <li className="small muted">The log fills in as things happen.</li> : feed.events.map((e) => (
-              <li key={e.event_id} className={["SCENE", "SEEN", "VISION"].includes(e.kind) ? "unusual" : e.kind === "DRONE" ? "held" : undefined}>
+              <li key={e.event_id} className={["SCENE", "SEEN", "VISION"].includes(e.kind) ? "unusual" : e.kind === "SUMMARY" ? "summary" : e.kind === "DRONE" ? "held" : undefined}>
                 <span className="t">{mmss(e.at)}</span><span><span className="small muted">{KIND[e.kind] || e.kind}. </span>{e.log_text}</span>
               </li>
             ))}

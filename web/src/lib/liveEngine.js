@@ -73,6 +73,7 @@ function quality(canvas) {
 export function runEngine(opts) {
   let alive = true;
   const link = linker();
+  const looking = new Set();                     // vision requests still out: finishing waits for them
   let lastSent = -Infinity, lastLook = -Infinity, lookBlockedUntil = 0, prevThumb = null, inFlight = 0;
   const size = opts.det.meta.live_imgsz || 640;
   const times = [];
@@ -127,16 +128,21 @@ export function runEngine(opts) {
         lastLook = t;
         lookBlockedUntil = Date.now() + 60000;       // until this request returns
         const key = scaled(canvas, Math.min(768, canvas.width)).toDataURL("image/jpeg", 0.8);
-        api(`/api/live/${opts.session}/look`, { method: "POST", body: { t_s: +t.toFixed(2), image: key } })
+        const req = api(`/api/live/${opts.session}/look`, { method: "POST", timeout: 60000, body: { t_s: +t.toFixed(2), image: key } })
           .then((r) => { lookBlockedUntil = 0; opts.onVision({ t, ...r }); })
           .catch((e) => {
             const wait = e.retry_in || (e.status === 503 ? 3600 : 10);
             lookBlockedUntil = Date.now() + wait * 1000;
             opts.onVision({ t, error: e.message, retryIn: wait });
-          });
+          })
+          .finally(() => looking.delete(req));
+        looking.add(req);
       }
       await new Promise((r) => setTimeout(r, 0));
     }
   })();
-  return () => { alive = false; };
+  const stop = () => { alive = false; };
+  // after stopping: wait (up to `ms`) for vision answers still on their way, so they reach the run
+  stop.settle = (ms = 45000) => Promise.race([Promise.allSettled([...looking]), new Promise((r) => setTimeout(r, ms))]);
+  return stop;
 }

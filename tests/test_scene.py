@@ -112,3 +112,53 @@ def test_vision_output_is_cleaned_to_the_contract():
     assert out["objects"][0]["box"] == [0.2, 0.1, 0.1, 0.3]                         # x, y, w, h fractions
     assert out["events"][0]["type"] == "fire" and out["events"][0]["confidence"] == 0.9
     assert out["events"][1]["type"] == "other" and out["events"][1]["confidence"] == 1.0
+
+
+NIGHT = datetime.fromisoformat("2026-12-10T23:30:00+05:30")
+
+
+def test_unknown_recording_time_raises_no_after_hours_alert():
+    for known, expect in ((True, True), (False, False)):
+        s = SceneSession(f"t-clock-{known}", "clip", 512, 288, NIGHT, clock_known=known)
+        for i in range(4):
+            s.process(i, float(i), [person(100 + 4 * i, 100)], None, None)
+        b = s.finish()
+        assert any(a["rule_id"] == "V_AFTER_HOURS" for a in b["alerts"]) is expect
+        assert b["stats"]["clock_known"] is known
+
+
+def test_many_exits_are_one_line_and_the_log_says_what_is_in_view():
+    s = SceneSession("t-sum", "road", 512, 288, T0)
+    for i in range(16):
+        # five cars driving right, two people standing; everything vanishes at t = 8
+        dets = [car(40 + 12 * i, 40 + 30 * k) for k in range(5)] + [person(300, 200), person(330, 200)] if i < 8 else []
+        s.process(i, float(i), dets, None, None)
+    b = s.finish()
+    exits = [e for e in b["events"] if e["kind"] == "EXITED"]
+    assert len(exits) == 1 and exits[0]["log_text"].startswith("5 vehicles and 2 people left the view")
+    summary = [e["log_text"] for e in b["events"] if e["kind"] == "SUMMARY"]
+    assert summary and "5 vehicles (all moving)" in summary[0] and "2 people (all standing still)" in summary[0]
+
+
+def test_vision_retries_a_busy_model_then_falls_back(monkeypatch):
+    from agent import vision
+
+    class Busy(Exception):
+        status_code = 503
+
+    calls = []
+
+    class Fake:
+        def __init__(self, model):
+            self.name, self.model = "gemini", model
+
+        def chat(self, msgs, **kw):
+            calls.append(self.model)
+            if self.model == "new-flash":
+                raise Busy()
+            return type("R", (), {"choices": [type("C", (), {"message": type("M", (), {"content": '{"scene": "A road.", "objects": [], "events": []}'})()})()]})()
+
+    monkeypatch.setattr(vision, "providers", lambda: [Fake("new-flash"), Fake("old-flash")])
+    monkeypatch.setattr(vision.time, "sleep", lambda s: None)
+    out = vision.look("data:image/jpeg;base64,xx")
+    assert calls == ["new-flash", "new-flash", "old-flash"] and out["model"] == "gemini:old-flash" and out["scene"] == "A road."

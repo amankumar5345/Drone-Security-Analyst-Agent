@@ -70,8 +70,10 @@ class Track:
 class SceneSession:
     def __init__(self, run_id: str, title: str, width: int, height: int, start: datetime, conn=None,
                  areas: list[dict] | None = None, interval_s: float = 1.0, after_hours=("22:00", "05:00"),
-                 detector: str = "coco-ssd", image_url=None):
+                 detector: str = "coco-ssd", image_url=None, clock_known: bool = True):
         self.run_id, self.title, self.W, self.H, self.start, self.conn = run_id, title, width, height, start, conn
+        # a downloaded clip carries no trustworthy recording time: then nothing is judged "after hours"
+        self.clock_known = clock_known
         self.cfg = load_scene_rules()
         self.p = self.cfg["params"]
         self.rules = {r["id"]: r for r in self.cfg["rules"]}
@@ -106,6 +108,7 @@ class SceneSession:
         self.person_aspects: list[float] = []
         self.dark_since: float | None = None
         self.vision_labels: set[str] = set()
+        self.last_summary: tuple | None = None          # (t_s, segment, counts) of the last "in view" line
 
     # ---------------------------------------------------------------- geometry
     def _update_camera(self, camera: dict | None) -> str | None:
@@ -195,6 +198,9 @@ class SceneSession:
             base = str(sub).capitalize()
         return f"{base} #{tr.num}" if tr else base
 
+    def after_hours(self, ts) -> bool:
+        return self.clock_known and self.prop.in_window(ts, "after_hours")
+
     def area_label(self, zid: str | None) -> str:
         z = self.prop.zones.get(zid or "", {})
         return z.get("label", "the scene")
@@ -206,7 +212,7 @@ class SceneSession:
         ah = self.prop.raw["after_hours"]
         f = {"subject": subject, "area": area, "zone": area, "t": clock(t_s), "clock": ts.strftime("%H:%M"),
              "window": f"{ah[0]} to {ah[1]}", "night": "", **facts}
-        if rid == "V_RESTRICTED" and self.prop.in_window(ts, "after_hours"):
+        if rid == "V_RESTRICTED" and self.after_hours(ts):
             f["night"] = "It is also inside the after-hours window."
         hit = RuleHit(rule, key, ts, zone, ent.entity_id if ent else None, frame_id, rule["text"].format(**f), f)
         status, a = self.alerts.handle(hit)
@@ -250,19 +256,31 @@ class SceneSession:
             d.zone = self.zone_of(g) if g else None
             grounds.append(g)
 
+        exits = []
         for ev in self.tracker.sweep(ts):
             ent = ev["entity"]
             if ent.obj_class in ("person", "vehicle") and ent.entity_id in self.tracks:
                 tr = self.tracks[ent.entity_id]
                 if "seen_long" in tr.told or len(tr.points) >= 3:
-                    new_events.append(self._event("EXITED", ts, frame_id, f"{self.name(ent)} left the view.", ent,
-                                                  ent.zone))
+                    exits.append(ent)
             for a in self.alerts.alerts:
                 # behaviour of one object ends when it leaves; area alerts (watch, gathering, after hours) stay open
                 if a.entity_id == ent.entity_id and a.status == "OPEN" and a.severity in ("LOW", "MEDIUM") \
                         and a.rule_id in ("V_LOITER", "V_RUNNING", "V_NO_PARKING"):
                     a.status = "RESOLVED"
                     changed[a.alert_id] = ("resolved", a)
+
+        # exits: one line each when few, one line for the group when many (usually the drone moving on)
+        if 0 < len(exits) <= 3:
+            for ent in exits:
+                new_events.append(self._event("EXITED", ts, frame_id, f"{self.name(ent)} left the view.", ent, ent.zone))
+        elif exits:
+            v = sum(1 for e in exits if e.obj_class == "vehicle")
+            pp = len(exits) - v
+            parts = [f"{v} vehicle{'s' if v != 1 else ''}"] * bool(v) + [f"{pp} {'person' if pp == 1 else 'people'}"] * bool(pp)
+            why = " as the drone moved on" if note else ""
+            new_events.append(self._event("EXITED", ts, frame_id, f"{' and '.join(parts)} left the view{why}.",
+                                          data={"count": len(exits), "who": [self.name(e) for e in exits][:30]}))
 
         obs, tev = self.tracker.observe(frame_id, ts, dets, camera=camera)
         arrivals = []
@@ -328,7 +346,7 @@ class SceneSession:
                 tr.told.add(f"watch:{z}")
                 st = self._hit("V_WATCH_AREA", f"V_WATCH_AREA|{z}", ts, ent, z, frame_id, t_s)   # one alert per area, counting entries
                 changed[st[1].alert_id] = st
-            if ent.obj_class == "person" and self.prop.in_window(ts, "after_hours"):
+            if ent.obj_class == "person" and self.after_hours(ts):
                 st = self._hit("V_AFTER_HOURS", "V_AFTER_HOURS", ts, ent, z, frame_id, t_s)   # one alert, counting sightings
                 changed[st[1].alert_id] = st
         for z, n in people_by_zone.items():
@@ -345,6 +363,9 @@ class SceneSession:
                 changed[st[1].alert_id] = st
 
         self._general_rules(obs, ts, t_s, frame_id, quality, changed, new_events)
+        line = self._summary(obs, t_s)
+        if line:
+            new_events.append(self._event("SUMMARY", ts, frame_id, line))
 
         counts: dict[str, int] = {}
         for d in dets:
@@ -475,6 +496,50 @@ class SceneSession:
                 index.write_alert(self.conn, a.model_dump())
         return {"events": new_events, "alerts": [{**a.model_dump(), "change": s} for s, a in changed.values()]}
 
+    def _summary(self, obs, t_s: float) -> str | None:
+        """Every ~10 s of video, or when the drone shows new ground: what is in view and what it is doing."""
+        moving = {"person": [0, 0, 0], "vehicle": [0, 0, 0]}    # [moving, still, just arrived]
+        others: dict[str, int] = {}
+        for o in obs:
+            ent = o.entity
+            if ent.obj_class in moving:
+                tr = self.tracks.get(ent.entity_id)
+                pts = tr.span(t_s - 3) if tr else []
+                size = max(tr.size(), 1.0) if tr else 1.0
+                if len(pts) < 2 or pts[-1][0] - pts[0][0] < 1.5:
+                    moving[ent.obj_class][2] += 1
+                    continue
+                far = ((pts[-1][1] - pts[0][1]) ** 2 + (pts[-1][2] - pts[0][2]) ** 2) ** 0.5 / size >= 0.6
+                moving[ent.obj_class][0 if far else 1] += 1
+            else:
+                k = str(ent.sig.get("subtype") or ent.obj_class)
+                others[k] = others.get(k, 0) + 1
+        total = sum(sum(v) for v in moving.values()) + sum(others.values())
+        last = self.last_summary
+        if last is None:
+            due = t_s >= 4
+        else:
+            due = t_s - last[0] >= 10 or (self.segment != last[1] and t_s - last[0] >= 3)
+        if not due or total == 0:
+            return None
+        self.last_summary = (t_s, self.segment, total)
+        bits = []
+        for cls in ("vehicle", "person"):
+            mv, st, new = moving[cls]
+            n = mv + st + new
+            if not n:
+                continue
+            noun = ("vehicle" if n == 1 else "vehicles") if cls == "vehicle" else ("person" if n == 1 else "people")
+            verb = ("moving", "stopped or parked") if cls == "vehicle" else ("walking or moving", "standing still")
+            parts = [f"{x} {w}" for x, w in ((mv, verb[0]), (st, verb[1]), (new, "just arrived")) if x]
+            if len(parts) == 1:
+                parts = [("all " if n > 1 else "") + parts[0].split(" ", 1)[1]]
+            bits.append(f"{n} {noun} ({', '.join(parts)})")
+        bits += [f"{n} {k}{'s' if n > 1 and not k.endswith('s') else ''}" for k, n in sorted(others.items(), key=lambda kv: -kv[1])[:4]]
+        busy = moving["vehicle"][0] >= 8 or moving["person"][0] >= 10
+        lead = "Busy scene. " if busy else ""
+        return f"{lead}In view: " + "; ".join(bits) + "."
+
     def _behaviour(self, ent, tr: Track, t_s: float) -> dict:
         """Behaviour measured on the ground plane, in body lengths and seconds."""
         out = {}
@@ -566,7 +631,8 @@ class SceneSession:
             "view": view,
         }
         stats = {"frames": len(self.frames_out), "entities": len(ents), "alerts": len(alerts), "events": len(self.events),
-                 "start": self.first_ts, "end": self.last_ts, "uploaded": True, "detector": self.detector, "mode": "scene"}
+                 "start": self.first_ts, "end": self.last_ts, "uploaded": True, "detector": self.detector, "mode": "scene",
+                 "clock_known": self.clock_known}
         if self.conn is not None:
             for e in ents:
                 index.write_entity(self.conn, e)

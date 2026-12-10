@@ -23,7 +23,7 @@ import LiveAnalyze from "./LiveAnalyze";
 import { IconBack, IconPause, IconPlay } from "../../components/Icons";
 
 const KIND = { DRONE: "Drone", ARRIVALS: "Arrived", FIRST_SEEN: "Arrived", EXITED: "Left", DWELL: "Stayed", MOVED: "Moving",
-  UNUSUAL: "Unusual", HELD_BACK: "Held back" };
+  UNUSUAL: "Unusual", HELD_BACK: "Held back", SUMMARY: "Scene", SCENE: "Vision", SEEN: "Vision", VISION: "Vision" };
 const COLOR = { person: "#ec5528", vehicle: "#e2b93b" };
 export const mmss = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, "0")}`;
 
@@ -190,7 +190,7 @@ export default function SceneReplay({ run }) {
   };
   const defaults = useMemo(() => ({
     areas: (sc.areas || []).map(({ name, kind, rect }) => ({ name, kind, rect })),
-    start: run.frames[0]?.ts?.slice(11, 16) || null,
+    start: run.stats?.clock_known === false ? "" : run.frames[0]?.ts?.slice(11, 16) || "",
     name: run.scenario?.title || run.title || "Video",
   }), [run, sc]);
   const [trace, setTrace] = useState(true);
@@ -345,7 +345,7 @@ export default function SceneReplay({ run }) {
           {past.length === 0 ? <p className="muted small">Nothing yet. The log fills as the video plays.</p> : (
             <ul className="log">
               {past.map((e) => (
-                <li key={e.event_id} className={e.kind === "DRONE" ? "held" : undefined}>
+                <li key={e.event_id} className={e.kind === "DRONE" ? "held" : e.kind === "SUMMARY" ? "summary" : undefined}>
                   <span className="t">{mmss(e.at)}</span>
                   <span><span className="small muted">{KIND[e.kind] || e.kind}. </span>{e.log_text}</span>
                 </li>
