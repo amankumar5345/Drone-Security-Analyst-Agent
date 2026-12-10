@@ -113,6 +113,7 @@ def test_colour_ignores_scene_tint():
 
 
 def test_tracking_with_a_detector_and_camera_motion(dataset):
+    pytest.importorskip("cv2")                                     # offline extra, not installed in CI
     root, seq = dataset
     ann = visdrone.read_annotations(root / "annotations" / f"{seq}.txt")
 

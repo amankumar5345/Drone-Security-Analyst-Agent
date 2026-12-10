@@ -25,8 +25,6 @@ import zipfile
 from collections import defaultdict
 from pathlib import Path
 
-import numpy as np
-
 ROOT = Path(__file__).resolve().parent.parent
 OUT_JSON = ROOT / "web" / "public" / "data" / "detector.json"
 NAMES = ["pedestrian", "people", "bicycle", "car", "van", "truck", "tricycle", "awning-tricycle", "bus", "motor"]
@@ -330,6 +328,7 @@ def camera_motion(prev, cur) -> dict:
     has too little texture to tell (fog, night, a plain surface): then nothing is assumed to move.
     """
     import cv2
+    import numpy as np
     orb = cv2.ORB_create(2000)
     k1, d1 = orb.detectAndCompute(prev, None)
     k2, d2 = orb.detectAndCompute(cur, None)
@@ -357,6 +356,8 @@ def cmd_demo(a) -> None:
     sys.path.insert(0, str(ROOT))
     sys.path.insert(0, str(ROOT / "scripts"))
     from agent.config import load_property
+    import numpy as np
+
     from agent.video import describe, map_coco
     from visdrone import colour_of, frame_gains
     model = YOLO(a.model)
