@@ -12,5 +12,5 @@
   "bus",
   "motor"
  ],
- "source": "interim.pt"
+ "source": "best.pt (10 epochs, 2,000 VisDrone-DET images)"
 }

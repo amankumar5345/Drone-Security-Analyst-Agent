@@ -104,5 +104,134 @@
     "f1": 0.103
    }
   }
+ },
+ "finetuned": {
+  "model": "best.pt",
+  "classes": "visdrone",
+  "images": 548,
+  "imgsz": 640,
+  "conf": 0.25,
+  "seconds": 46.8,
+  "rows": {
+   "all": {
+    "tp": 13938,
+    "fp": 3676,
+    "fn": 24821,
+    "precision": 0.791,
+    "recall": 0.36,
+    "f1": 0.494
+   },
+   "all/large": {
+    "tp": 975,
+    "fp": 0,
+    "fn": 93,
+    "precision": 1.0,
+    "recall": 0.913,
+    "f1": 0.954
+   },
+   "all/medium": {
+    "tp": 7377,
+    "fp": 0,
+    "fn": 3728,
+    "precision": 1.0,
+    "recall": 0.664,
+    "f1": 0.798
+   },
+   "all/small": {
+    "tp": 5586,
+    "fp": 0,
+    "fn": 21000,
+    "precision": 1.0,
+    "recall": 0.21,
+    "f1": 0.347
+   },
+   "person": {
+    "tp": 2788,
+    "fp": 1279,
+    "fn": 11181,
+    "precision": 0.686,
+    "recall": 0.2,
+    "f1": 0.309
+   },
+   "person/large": {
+    "tp": 23,
+    "fp": 0,
+    "fn": 5,
+    "precision": 1.0,
+    "recall": 0.821,
+    "f1": 0.902
+   },
+   "person/medium": {
+    "tp": 769,
+    "fp": 0,
+    "fn": 795,
+    "precision": 1.0,
+    "recall": 0.492,
+    "f1": 0.659
+   },
+   "person/small": {
+    "tp": 1996,
+    "fp": 0,
+    "fn": 10381,
+    "precision": 1.0,
+    "recall": 0.161,
+    "f1": 0.278
+   },
+   "vehicle": {
+    "tp": 11150,
+    "fp": 2397,
+    "fn": 13640,
+    "precision": 0.823,
+    "recall": 0.45,
+    "f1": 0.582
+   },
+   "vehicle/large": {
+    "tp": 952,
+    "fp": 0,
+    "fn": 88,
+    "precision": 1.0,
+    "recall": 0.915,
+    "f1": 0.956
+   },
+   "vehicle/medium": {
+    "tp": 6608,
+    "fp": 0,
+    "fn": 2933,
+    "precision": 1.0,
+    "recall": 0.693,
+    "f1": 0.818
+   },
+   "vehicle/small": {
+    "tp": 3590,
+    "fp": 0,
+    "fn": 10619,
+    "precision": 1.0,
+    "recall": 0.253,
+    "f1": 0.403
+   }
+  }
+ },
+ "training": {
+  "base_model": "yolov8n.pt (COCO)",
+  "epochs": 10,
+  "imgsz": 640,
+  "batch": 16,
+  "device": "cpu",
+  "train_images": 2000,
+  "hours": 3.0,
+  "note": "Interrupted once by an environment restart after epoch 7 and resumed from the checkpoint.",
+  "map50_10class": [
+   0.116,
+   0.131,
+   0.141,
+   0.17,
+   0.175,
+   0.187,
+   0.18,
+   0.199,
+   0.203,
+   0.209
+  ],
+  "finished_at": "2026-12-10 15:45"
  }
 }

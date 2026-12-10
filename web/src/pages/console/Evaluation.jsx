@@ -303,7 +303,7 @@ function Detector() {
       {[["Standard YOLOv8n (COCO)", base, "worst"], ["Fine-tuned on VisDrone", tuned, "best"]].map(([l, v, c]) => v != null && (
         <div className="barrow" key={l} style={{ padding: "2px 0", gridTemplateColumns: "190px minmax(0,1fr) 56px" }}>
           <span className="small muted">{l}</span>
-          <div className="track2"><motion.div className={`fill ${c}`} initial={{ width: 0 }} whileInView={{ width: `${Math.max(1, v * 100)}%` }} viewport={{ once: true }} transition={{ duration: 0.8 }} /></div>
+          <div className="track2"><motion.div className={`fill ${c}`} initial={{ width: 0 }} whileInView={{ width: `${Math.max(1, v * 100)}%` }} viewport={{ once: true, amount: 0 }} transition={{ duration: 0.8 }} /></div>
           <span className="num" style={{ fontSize: 17, textAlign: "right" }}>{Math.round(v * 100)}%</span>
         </div>
       ))}
@@ -330,7 +330,17 @@ function Detector() {
                 <tr><td className="muted">Training data</td><td>{tr.train_images.toLocaleString()} VisDrone-DET images (random sample of 6,471)</td></tr>
                 <tr><td className="muted">Schedule</td><td>{tr.epochs} epochs at {tr.imgsz} px, from the COCO weights</td></tr>
                 <tr><td className="muted">Hardware</td><td>{tr.device === "cpu" ? `2 CPU cores, no GPU, ${tr.hours} hours` : `GPU, ${tr.hours} hours`}</td></tr>
-                <tr><td className="muted">In the app</td><td>Exported to ONNX and run in the browser for uploaded videos</td></tr>
+                {tr.map50_10class && (
+                  <tr><td className="muted">mAP50 by epoch (10 classes)</td><td>
+                    <span style={{ display: "inline-flex", alignItems: "flex-end", gap: 3, height: 34, verticalAlign: "middle", marginRight: 10 }}>
+                      {tr.map50_10class.map((v, i) => <motion.span key={i} title={`Epoch ${i + 1}: ${v}`} initial={{ height: 0 }} whileInView={{ height: `${(v / 0.25) * 100}%` }} viewport={{ once: true }}
+                        transition={{ delay: i * 0.05 }} style={{ display: "block", width: 8, background: i === tr.map50_10class.length - 1 ? "var(--clear)" : "var(--ink-2)", borderRadius: 1 }} />)}
+                    </span>
+                    {tr.map50_10class[0]} to {tr.map50_10class.at(-1)}
+                  </td></tr>
+                )}
+                {tr.note && <tr><td className="muted">Note</td><td className="small">{tr.note}</td></tr>}
+                <tr><td className="muted">In the app</td><td>Exported to ONNX (12.8 MB) and run in the browser for uploaded videos</td></tr>
               </tbody>
             </table>
           )}
