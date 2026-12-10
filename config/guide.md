@@ -54,7 +54,7 @@ Yes, through the vision model, not the detectors. Tested on 90 fire photos, the 
 
 ## What is the vision model?
 keywords: vision model, gemini vision, vlm, vision language model, describe scene, dashed boxes, sees anything, keyframe, scene description
-While live video plays, a keyframe goes every few seconds to a free vision-language model (Gemini Flash; older Flash models and Groq if it is busy). It returns a one-sentence description of the scene, boxes for objects the detectors cannot name (drawn as white dashed boxes) and events from a fixed list: fire, smoke, weapon, fight, fall, crash, medical emergency, flood, climbing, trespass, vandalism, theft, suspicious object, crowd panic, hazard and wildlife. Its answer is checked against a strict format, and a shared per-minute cap protects the free quota.
+While live video plays, a keyframe goes every few seconds to a free vision-language model: NVIDIA Nemotron 3.5 Super VL through OpenRouter when that key is set, then Gemini Flash models, then Groq. It returns a one-sentence description of the scene, boxes for objects the detectors cannot name (drawn as white dashed boxes) and events from a fixed list: fire, smoke, weapon, fight, fall, crash, medical emergency, flood, climbing, trespass, vandalism, theft, suspicious object, crowd panic, hazard and wildlife. Its answer is checked against a strict format, and a shared per-minute cap protects the free quota.
 
 ## Why is the vision model off or not answering?
 keywords: vision not configured, vision off, vision model not working, not working, is the vlm working, vlm, gemini key, 503, 429, quota, daily limit, too many requests, busy, overloaded, vision model error, no description, resting
@@ -134,7 +134,7 @@ Press Stop and save on Live video (or Save as a new run after Replay's Live mode
 
 ## Which API keys do I need, and are they free?
 keywords: api key, keys, gemini key, groq key, cost, free, price, configure, environment variables, render settings
-No key is needed for detection, tracking, rules, the map, search or the built-in Ask router. A free Gemini key (GEMINI_API_KEY and GEMINI_MODEL, from Google AI Studio) adds the vision model, model-written explanations and model answers in Ask; a free Groq key is a backup. Set keys in the Render dashboard (or a local .env file), never in the repository. Optional settings: GEMINI_VISION_FALLBACKS, VISION_PER_MINUTE, RUN_KEEP_HOURS, and TELEGRAM_BOT_TOKEN with TELEGRAM_CHAT_ID for phone alerts.
+No key is needed for detection, tracking, rules, the map, search or the built-in Ask router. A free Gemini key (GEMINI_API_KEY and GEMINI_MODEL, from Google AI Studio) adds the vision model, model-written explanations and model answers in Ask; a free Groq key is a backup. A free OpenRouter key with OPENROUTER_VISION_MODEL (for example nvidia/nemotron-3.5-super-vl:free) adds another vision model, asked first; its free tier allows about 50 looks a day unless you add credits. Set keys in the Render dashboard (or a local .env file), never in the repository. Optional settings: GEMINI_VISION_FALLBACKS, VISION_PER_MINUTE, RUN_KEEP_HOURS, and TELEGRAM_BOT_TOKEN with TELEGRAM_CHAT_ID for phone alerts.
 
 ## How do I run Vigil on my own computer or deploy it?
 keywords: install, run locally, setup, deploy, render, docker, github, self host, local, requirements, command

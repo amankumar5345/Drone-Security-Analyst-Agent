@@ -50,7 +50,7 @@ flowchart LR
   subgraph SRV["Server: FastAPI (api/main.py)"]
     direction TB
     LS["Live session<br/>/api/live/*"]
-    VIS["Vision model<br/>Gemini Flash, fallbacks, Groq<br/>agent/vision.py"]
+    VIS["Vision model<br/>OpenRouter, Gemini, Groq<br/>agent/vision.py"]
     subgraph ENG["Agent engines (agent/)"]
       direction TB
       SC["Footage engine<br/>ground-plane map, areas<br/>19 footage rules"]
@@ -109,7 +109,7 @@ flowchart LR
 | Detectors | A YOLOv8n fine-tuned on VisDrone (small people and vehicles from above) and the **watch list**: an open-vocabulary YOLO-World model taught 73 things by name (weapons, tools, ladders, bags, animals, unusual vehicles…). "Both" merges them; the standard 80-class YOLOv8n is the fallback. All run in the browser. | `web/src/lib/yoloDetector.js`, `config/watchlist.yaml`, `web/public/models/` |
 | Drone motion | A coarse-to-fine image alignment between frames: pan, zoom or a cut to a new view. | `web/src/lib/motion.js` |
 | Live session | About once a second: boxes, a 512 px frame, the motion and the picture's brightness go to the agent, which answers with log lines and alerts at once. | `web/src/lib/liveEngine.js`, `/api/live/{id}/frames` |
-| Vision model | Every few seconds a keyframe: a one-sentence scene description, boxes for anything the detectors can't name, events from a fixed list. A busy model is retried, then older Flash models and Groq. | `agent/vision.py`, `/api/live/{id}/look` |
+| Vision model | Every few seconds a keyframe: a one-sentence scene description, boxes for anything the detectors can't name, events from a fixed list. Providers in order (`VISION_ORDER`): OpenRouter (e.g. NVIDIA Nemotron 3.5 Super VL, free), Gemini Flash models, Groq; a used-up quota rests that model until it resets. | `agent/vision.py`, `/api/live/{id}/look` |
 | Footage engine | Places every frame on one ground plane, so the frames form a map of the ground covered and a parked car keeps its identity while the drone pans; areas you drew or a ground grid; behaviour in body lengths and seconds. | `agent/scene.py`, `config/scene_rules.yaml` |
 | House engine | Text frames to typed detections (LLM with a strict schema, or a typo-tolerant parser); telemetry checks (battery, signal, geofence, altitude). | `agent/pipeline.py`, `agent/perception/`, `agent/telemetry.py` |
 | Memory | Matches detections to entities (by position for video, by make, model and colour for text, people only by clothing within one session); opens and closes visits; times dwell. | `agent/tracker.py` |
@@ -300,6 +300,7 @@ explanations; outputs are cached in `cache/*.jsonl`, so rebuilding costs no API 
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | Free Gemini key and a Flash model id: LLM steps and the vision model |
 | `GEMINI_VISION_MODEL`, `GEMINI_VISION_FALLBACKS` | A different model for vision; models tried in turn when it is overloaded (default `gemini-3.7-flash,gemini-2.5-flash`) |
 | `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_VISION_MODEL` | Backup provider |
+| `OPENROUTER_API_KEY`, `OPENROUTER_VISION_MODEL` | A free OpenRouter vision model, e.g. `nvidia/nemotron-3.5-super-vl:free`; asked first (`VISION_ORDER`), with Gemini and Groq behind it |
 | `VISION_PER_MINUTE` | Shared cap on vision calls (default 10) |
 | `RUN_KEEP_HOURS` | How long analysed footage stays on the server (default 24) |
 | `GEMINI_EMBED_MODEL` | Embeddings for "Describe it" search (otherwise a security vocabulary) |

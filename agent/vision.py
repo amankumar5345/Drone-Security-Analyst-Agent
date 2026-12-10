@@ -9,6 +9,8 @@ else is dropped. A shared rate limit keeps the free quota safe across all viewer
 Configuration (server environment):
     GEMINI_API_KEY + GEMINI_VISION_MODEL (or GEMINI_MODEL; Flash models see images)
     GEMINI_VISION_FALLBACKS: other Flash models to try when that one is overloaded (comma-separated)
+    OPENROUTER_API_KEY + OPENROUTER_VISION_MODEL (e.g. nvidia/nemotron-3.5-super-vl:free)
+    VISION_ORDER: which provider is asked first (default openrouter,gemini,groq; only configured ones count)
     GROQ_API_KEY + GROQ_VISION_MODEL (a vision-capable model id from the Groq console)
 """
 from __future__ import annotations
@@ -49,7 +51,15 @@ _calls: list[float] = []
 
 
 def providers() -> list[Provider]:
-    out = []
+    by: dict[str, list[Provider]] = {"openrouter": [], "gemini": [], "groq": []}
+    if env("OPENROUTER_API_KEY") and env("OPENROUTER_VISION_MODEL"):
+        # reasoning is on by default for some vision models (Nemotron): off, so a look takes seconds
+        p = _provider("openrouter", env("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
+                      env("OPENROUTER_API_KEY"), env("OPENROUTER_VISION_MODEL"))
+        p.extra_body = None if p.model in _plain else {"reasoning": {"enabled": False}}
+        p.headers = {"X-Title": "Vigil drone security"}
+        by["openrouter"].append(p)
+    out = by["gemini"]
     gm = env("GEMINI_VISION_MODEL") or env("GEMINI_MODEL")
     if env("GEMINI_API_KEY") and gm:
         # the newest Flash model is often "overloaded" (503) on the free tier: fall back to older ones
@@ -59,14 +69,17 @@ def providers() -> list[Provider]:
             out.append(_provider("gemini", env("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/"),
                                  env("GEMINI_API_KEY"), m))
     if env("GROQ_API_KEY") and env("GROQ_VISION_MODEL"):
-        out.append(_provider("groq", env("GROQ_BASE_URL", "https://api.groq.com/openai/v1"),
-                             env("GROQ_API_KEY"), env("GROQ_VISION_MODEL")))
-    return out
+        by["groq"].append(_provider("groq", env("GROQ_BASE_URL", "https://api.groq.com/openai/v1"),
+                                    env("GROQ_API_KEY"), env("GROQ_VISION_MODEL")))
+    order = [x.strip() for x in (env("VISION_ORDER", "openrouter,gemini,groq") or "").split(",") if x.strip() in by]
+    order += [k for k in by if k not in order]
+    return [p for k in order for p in by[k]]
 
 
 _cache: dict[tuple, Provider] = {}
 _dead: dict[str, float] = {}          # model -> until when it is skipped (unknown model)
 _cool: dict[str, tuple[float, str]] = {}   # model -> (until, why): its quota is used up
+_plain: set[str] = set()              # models that refused the extra request fields
 RETRY = (500, 502, 503, 504)          # busy: worth one retry. A 429 is a quota: retrying only spends more of it
 
 
@@ -85,7 +98,7 @@ def _seconds_to_pacific_midnight() -> float:
     return ((now + timedelta(days=1)).replace(hour=0, minute=0, second=5, microsecond=0) - now).total_seconds()
 
 
-def _quota_wait(e: Exception) -> tuple[float, str]:
+def _quota_wait(e: Exception, provider: str = "gemini") -> tuple[float, str]:
     """How long a 429 says to wait, and whether it is the daily limit or the per-minute one."""
     body = ""
     try:
@@ -93,7 +106,12 @@ def _quota_wait(e: Exception) -> tuple[float, str]:
     except Exception:  # noqa: BLE001
         body = str(e)
     body += str(e)
-    if re.search(r"PerDay|per day|daily", body, re.I):
+    if re.search(r"PerDay|per[ -]day|daily", body, re.I):
+        if provider == "openrouter":                   # OpenRouter's free daily limit resets at midnight UTC
+            from datetime import datetime, timedelta, timezone
+            now = datetime.now(timezone.utc)
+            return ((now + timedelta(days=1)).replace(hour=0, minute=0, second=5, microsecond=0) - now).total_seconds(), \
+                "daily free quota used up"
         return _seconds_to_pacific_midnight(), "daily free quota used up"
     m = re.search(r'retryDelay"?\s*[:=]\s*"?(\d+(?:\.\d+)?)s', body) or re.search(r"retry in (\d+(?:\.\d+)?)\s*s", body, re.I)
     return (float(m.group(1)) if m else 60.0), "per-minute free quota used up"
@@ -192,11 +210,15 @@ def look(image_data_url: str, context: str = "") -> dict:
             except Exception as e:  # noqa: BLE001 — retry once if busy, then the next model
                 code = getattr(e, "status_code", None)
                 errors.append(f"{p.model}: {code or type(e).__name__}")
+                if code == 400 and getattr(p, "extra_body", None) and attempt == 1:
+                    p.extra_body = None                 # this provider does not take the extra fields: ask plainly
+                    _plain.add(p.model)
+                    continue
                 if code == 404:                         # no such model on this key: skip it for six hours
                     _dead[p.model] = time.time() + 6 * 3600
                     break
                 if code == 429:                         # quota: rest this model until Google says, try the next
-                    wait, why = _quota_wait(e)
+                    wait, why = _quota_wait(e, p.name)
                     _cool[p.model] = (time.time() + wait, why)
                     p.last_status = f"429: {why}"
                     log.warning("vision model %s: %s, resting %.0f s", p.model, why, wait)

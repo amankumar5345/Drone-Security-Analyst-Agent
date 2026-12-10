@@ -29,13 +29,16 @@ class Provider:
     timeout: float = 12.0
     last_status: str = "unused"
     last_latency_ms: int | None = None
+    extra_body: dict | None = None        # provider-specific request fields (e.g. OpenRouter's reasoning switch)
+    headers: dict | None = None
     _client: object = field(default=None, repr=False)
 
     @property
     def client(self):
         if self._client is None:
             from openai import OpenAI
-            self._client = OpenAI(base_url=self.base_url, api_key=self.api_key, timeout=self.timeout, max_retries=0)
+            self._client = OpenAI(base_url=self.base_url, api_key=self.api_key, timeout=self.timeout, max_retries=0,
+                                  default_headers=self.headers or None)
         return self._client
 
     def chat(self, messages: list[dict], *, json_mode: bool = False, tools: list | None = None,
@@ -45,6 +48,8 @@ class Provider:
             kwargs["response_format"] = {"type": "json_object"}
         if tools:
             kwargs["tools"] = tools
+        if self.extra_body:
+            kwargs["extra_body"] = self.extra_body
         t0 = time.time()
         try:
             resp = self.client.chat.completions.create(**kwargs)

@@ -229,3 +229,34 @@ def test_vision_rests_a_model_whose_quota_is_used_up(monkeypatch):
     st = {s["model"]: s["status"] for s in vision.status()}
     assert "daily" in st["big-flash"] and "per-minute" in st["lite-flash"]
     vision._cool.clear()
+
+
+def test_openrouter_vision_comes_first_and_falls_back(monkeypatch):
+    from agent import vision
+    for k, v in {"OPENROUTER_API_KEY": "k", "OPENROUTER_VISION_MODEL": "nvidia/nemotron-3.5-super-vl:free",
+                 "GEMINI_API_KEY": "g", "GEMINI_MODEL": "gemini-3.8-flash"}.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.delenv("VISION_ORDER", raising=False)
+    ps = vision.providers()
+    assert [p.name for p in ps][:2] == ["openrouter", "gemini"]
+    assert ps[0].extra_body == {"reasoning": {"enabled": False}}        # no slow reasoning on every look
+
+    class Bad(Exception):
+        status_code = 400
+    sent = []
+
+    def chat(self, msgs, **kw):
+        sent.append(self.extra_body)
+        if self.extra_body:
+            raise Bad()                                                    # a provider that refuses the extra field
+        from types import SimpleNamespace as NS
+        return NS(choices=[NS(message=NS(content='{"scene": "A car park.", "objects": [], "events": []}'))])
+
+    monkeypatch.setattr(type(ps[0]), "chat", chat)
+    vision._plain.clear()
+    out = vision.look("data:image/jpeg;base64,xx")
+    assert out["model"] == "openrouter:nvidia/nemotron-3.5-super-vl:free" and sent == [{"reasoning": {"enabled": False}}, None]
+    sent.clear()
+    vision.look("data:image/jpeg;base64,xx")
+    assert sent == [None]                                                  # remembered: asked plainly from then on
+    vision._plain.clear()
