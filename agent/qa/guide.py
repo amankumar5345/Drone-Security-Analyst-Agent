@@ -12,7 +12,7 @@ from agent.config import CONFIG_DIR
 
 STOP = set("""a an the and or of to in on at for is are was were be been do does did can could should would will
 i me my we you your it its this that these those what which who whom how why when where there here with from by as
-about into than then so if not no yes any anything some something please tell explain show me us""".split())
+about into than then so if not no yes any anything some something please tell explain show me us use used using uses""".split())
 
 
 def _stem(w: str) -> str:
