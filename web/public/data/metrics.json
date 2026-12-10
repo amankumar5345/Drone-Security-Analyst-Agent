@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-10 19:58",
+ "generated_at": "2026-12-11 00:38",
  "modes": {
   "agent": {
    "precision": 1.0,
@@ -79,7 +79,7 @@
     "alerts_total": 6,
     "footage_hours": 9.72
    },
-   "p50_ms_per_frame": 0.16
+   "p50_ms_per_frame": 0.21
   },
   "agent_no_fuzzy": {
    "precision": 1.0,
@@ -818,7 +818,7 @@
  },
  "llm_enabled": false,
  "llm_calls": 0,
- "build_seconds": 0.25,
+ "build_seconds": 0.29,
  "splits": {
   "01_normal_day": "dev",
   "02_repeat_visitor": "dev",

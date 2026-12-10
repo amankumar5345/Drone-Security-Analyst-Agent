@@ -2,7 +2,7 @@ import { useTour } from "../../components/Tour";
 import { useEffect } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { useData, useRun, useSelectedRun } from "../../lib/data";
+import { isUploadRun, useData, useRecentRuns, useRun, useSelectedRun } from "../../lib/data";
 import { isNightRun, spanLabel } from "../../lib/format";
 import { IconAlert, IconAsk, IconChart, IconFilm, IconFlow, IconIndex, IconPlan, IconReplay, IconRules, IconSettings, IconVisitors, Mark } from "../../components/Icons";
 import { ErrorNote } from "../../components/ui";
@@ -36,12 +36,16 @@ export function StatusPill() {
 export default function ConsoleLayout() {
   const { index, error, prefs } = useData();
   const [runId, setRun] = useSelectedRun();
+  const { runs: recent } = useRecentRuns();
   const { start: startTour } = useTour();
   const { run } = useRun(runId);
   const loc = useLocation();
   const scenario = index?.scenarios.find((s) => s.id === runId)
     || (run && { id: runId, title: run.scenario?.title || "Uploaded video", start: run.stats.start, end: run.stats.end, uploaded: true });
-  const night = prefs.theme === "night" || (prefs.theme === "auto" && isNightRun(scenario));
+  // footage with no known recording time has no clock: it is never "night", and is timed by video length
+  const noClock = run?.scene && run.stats?.clock_known === false;
+  const night = prefs.theme === "night" || (prefs.theme === "auto" && !noClock && isNightRun(scenario));
+  const length = noClock ? Math.round(run.frames.at(-1)?.t_s || 0) : 0;
   const openAlerts = run?.alerts.filter((a) => a.status !== "RESOLVED").length || 0;
   const q = `?run=${runId}`;
 
@@ -86,11 +90,20 @@ export default function ConsoleLayout() {
           <div className="mission">
             <label htmlFor="mission" className="small muted">Run</label>
             <select id="mission" value={runId} onChange={(e) => setRun(e.target.value)}>
-              {scenario?.uploaded && <option value={runId}>{scenario.title} ({runId.startsWith("live-") ? "live run" : "your upload"})</option>}
-              {index?.scenarios.map((s) => <option key={s.id} value={s.id}>{s.title}{s.split === "heldout" ? " (held-out test)" : ""}</option>)}
+              {isUploadRun(runId) && !recent.some((r) => r.id === runId) && (
+                <option value={runId}>{scenario?.uploaded ? `${scenario.title} (${runId.startsWith("live-") ? "live run" : "your footage"})` : "Footage no longer on the server"}</option>
+              )}
+              {recent.length > 0 && (
+                <optgroup label="Analysed on this server">
+                  {recent.map((r) => <option key={r.id} value={r.id}>{r.title}</option>)}
+                </optgroup>
+              )}
+              <optgroup label="Saved runs">
+                {index?.scenarios.map((s) => <option key={s.id} value={s.id}>{s.title}{s.split === "heldout" ? " (held-out test)" : ""}</option>)}
+              </optgroup>
             </select>
           </div>
-          {scenario && <span className="clock">{spanLabel(scenario.start, scenario.end)}</span>}
+          {scenario && <span className="clock">{noClock ? `${Math.floor(length / 60)}:${String(length % 60).padStart(2, "0")} of video` : spanLabel(scenario.start, scenario.end)}</span>}
           <span style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 14 }}>
             <button className="btn small ghost tour-launch" onClick={startTour}>Take the tour</button>
             <StatusPill />

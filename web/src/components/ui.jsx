@@ -33,6 +33,19 @@ export function Empty({ title, children, action }) {
 }
 
 export function ErrorNote({ error, onRetry }) {
+  if (error?.status === 404) {
+    // a live session or upload from earlier: the free server keeps them a day, and a restart clears them
+    return (
+      <div className="empty" role="alert">
+        <h3 className="d-4">This footage is no longer on the server</h3>
+        <p className="muted" style={{ margin: "0 0 12px" }}>Analysed clips are kept for a day on the free server, and a restart clears them sooner. Analyse the clip again, or open another run.</p>
+        <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <a className="btn small" href="/console/video">Analyse a video</a>
+          <a className="btn small ghost" href="/console">Open the saved runs</a>
+        </span>
+      </div>
+    );
+  }
   return (
     <div className="empty" role="alert">
       <h3 className="d-4">The data for this view didn’t load</h3>

@@ -1,16 +1,15 @@
-# React + Vite
+# Vigil console
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+React + Vite dashboard for Vigil. See the main [README](../README.md) for the whole project.
 
-Currently, two official plugins are available:
+```bash
+npm ci
+npm run dev     # proxies /api to http://localhost:8000 (run uvicorn api.main:app there)
+npm run build   # writes dist/, which the FastAPI server serves
+npm run lint    # oxlint
+```
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+- `src/pages/console/`: the console views (Live video, Replay, Alerts, Visitors, Frame index, Ask, Rules, Evaluation, Settings, Report).
+- `src/lib/`: data loading (`data.jsx`), the live analysis loop (`liveEngine.js`), YOLOv8 in the browser (`yoloDetector.js`),
+  drone-motion estimate (`motion.js`), live box tracing for replay (`liveTrace.js`), clip storage in IndexedDB (`videoStore.js`).
+- `public/models/`: the two ONNX detectors (drone-trained YOLOv8n and the 80-class YOLOv8n). `public/data/`: saved runs, written by `scripts/build.py`.

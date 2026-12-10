@@ -1,6 +1,7 @@
+import { whenIn } from "../../components/SceneMap";
 import { useState } from "react";
 import { useData, useRun, useSelectedRun } from "../../lib/data";
-import { clockAt, hhmm, minutesOf, zoneLabel } from "../../lib/format";
+import { clockAt, minutesOf, zoneLabel } from "../../lib/format";
 import { Drawer, Empty, ErrorNote, Skeleton } from "../../components/ui";
 
 const GROUPS = [["vehicle", "Vehicles"], ["person", "People"], ["other", "Hazards, animals and other"]];
@@ -42,7 +43,9 @@ export default function Visitors() {
               <div className="visit-axis">
                 {[0, 0.25, 0.5, 0.75, 1].map((f) => (
                   <span key={f} style={{ left: `${f * 100}%`, transform: f === 0 ? "none" : f === 1 ? "translateX(-100%)" : undefined }}>
-                    {clockAt(run.frames[0].ts, (end - start) * f)}
+                    {run.scene && run.stats?.clock_known === false
+                      ? `${Math.floor(((end - start) * f * 60) / 60)}:${String(Math.round((end - start) * f * 60) % 60).padStart(2, "0")}`
+                      : clockAt(run.frames[0].ts, (end - start) * f)}
                   </span>
                 ))}
               </div>
@@ -56,7 +59,7 @@ export default function Visitors() {
                     {e.known ? ", registered" : ""}{alertEntities.has(e.entity_id) ? ", raised an alert" : ""}
                   </div>
                 </div>
-                <div className="track" aria-label={`${e.label}: ${e.visits.map((v) => hhmm(v.start_ts)).join(", ")}`}>
+                <div className="track" aria-label={`${e.label}: ${e.visits.map((v) => whenIn(run, v.start_ts)).join(", ")}`}>
                   {e.visits.map((v) => (
                     <span key={v.visit_id} className={`v ${alertEntities.has(e.entity_id) ? "heat" : e.known ? "known" : ""}`}
                       style={{ left: `${Math.min(99, pct(v.start_ts))}%`, width: `${Math.max(0.9, pct(v.end_ts || e.last_seen) - pct(v.start_ts))}%` }} />
@@ -84,10 +87,10 @@ export default function Visitors() {
             </p>
             {sel.visits.map((v, k) => (
               <section key={v.visit_id} className="sheet" style={{ marginTop: 14 }}>
-                <h3 className="d-4" style={{ margin: 0 }}>Visit {k + 1}: {hhmm(v.start_ts)}{v.end_ts ? ` to ${hhmm(v.end_ts)}` : ", still on site"}</h3>
+                <h3 className="d-4" style={{ margin: 0 }}>Visit {k + 1}: {whenIn(run, v.start_ts)}{v.end_ts ? ` to ${whenIn(run, v.end_ts)}` : ", still on site"}</h3>
                 <p className="small muted" style={{ margin: "4px 0 8px" }}>{v.zones.map((z) => zoneLabel(index, z)).join(", then ")}</p>
                 <ul style={{ margin: 0, paddingLeft: 18 }} className="small">
-                  {v.frame_ids.map((id) => frameById[id] && <li key={id}>{hhmm(frameById[id].ts)}, {frameById[id].description}</li>)}
+                  {v.frame_ids.map((id) => frameById[id] && <li key={id}>{whenIn(run, frameById[id].ts)}, {frameById[id].description}</li>)}
                 </ul>
               </section>
             ))}

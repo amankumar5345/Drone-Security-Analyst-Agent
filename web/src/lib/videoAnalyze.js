@@ -1,23 +1,7 @@
-/* Browser side of the video pipeline: sample frames, run COCO-SSD locally, estimate vehicle
-   colour and motion. Only small JPEG frames and detections are sent to the server. */
+/* Video helpers for the browser: open a clip, grab a frame, and estimate a vehicle's colour.
+   (Detection itself is YOLOv8 in yoloDetector.js; the live loop is liveEngine.js.) */
 
 const FRAME_W = 512;
-let detectorPromise = null;
-
-export function loadDetector(onStatus) {
-  if (!detectorPromise) {
-    detectorPromise = (async () => {
-      onStatus?.("Loading the detection model (about 18 MB, cached after the first time)");
-      const tf = await import("@tensorflow/tfjs");
-      try { await tf.setBackend("webgl"); } catch { await tf.setBackend("cpu"); }
-      await tf.ready();
-      const coco = await import("@tensorflow-models/coco-ssd");
-      const model = await coco.load({ base: "mobilenet_v2", modelUrl: "/models/coco-ssd/model.json" });
-      return { model, backend: tf.getBackend() === "webgl" ? "webgl" : "cpu" };
-    })().catch((e) => { detectorPromise = null; throw e; });
-  }
-  return detectorPromise;
-}
 
 function seek(video, t) {
   return new Promise((resolve, reject) => {
@@ -38,12 +22,6 @@ export async function openVideo(file) {
   });
   if (!isFinite(video.duration) || video.duration <= 0) throw new Error("The video has no readable length.");
   return { video, url, duration: video.duration, width: video.videoWidth, height: video.videoHeight };
-}
-
-export function planTimes(duration, interval, maxFrames) {
-  const times = [];
-  for (let t = 0; t < duration && times.length < maxFrames; t += interval) times.push(Math.round(t * 100) / 100);
-  return times;
 }
 
 const DETECT_MAX_W = 1920;   // detection sees the frame at (up to) full resolution
@@ -78,8 +56,8 @@ const gainsCache = new WeakMap();
 export function frameGains(canvas) {
   if (gainsCache.has(canvas)) return gainsCache.get(canvas);
   const { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
-  let r = 0, g = 0, b = 0, n = 0;
-  for (let i = 0; i < data.length; i += 64) { r += data[i]; g += data[i + 1]; b += data[i + 2]; n++; }
+  let r = 0, g = 0, b = 0;
+  for (let i = 0; i < data.length; i += 64) { r += data[i]; g += data[i + 1]; b += data[i + 2]; }
   const grey = (r + g + b) / 3;
   const gains = [grey / Math.max(r, 1), grey / Math.max(g, 1), grey / Math.max(b, 1)].map((v) => Math.min(1.6, Math.max(0.6, v)));
   gainsCache.set(canvas, gains);
@@ -113,17 +91,4 @@ export function vehicleColour(canvas, [x, y, w, h]) {
 }
 
 // --- motion: compare each box with the nearest same-class box in the previous frame
-export function markMotion(prev, dets, width) {
-  return dets.map((d) => {
-    const c = [d.bbox[0] + d.bbox[2] / 2, d.bbox[1] + d.bbox[3] / 2];
-    let best = Infinity;
-    for (const p of prev || []) {
-      if (p.class !== d.class) continue;
-      const pc = [p.bbox[0] + p.bbox[2] / 2, p.bbox[1] + p.bbox[3] / 2];
-      best = Math.min(best, Math.hypot(c[0] - pc[0], c[1] - pc[1]));
-    }
-    return { ...d, moving: best === Infinity ? null : best > width * 0.04 };
-  });
-}
-
 export const VEHICLES = new Set(["car", "truck", "bus", "van", "motorcycle", "bicycle", "tricycle"]);

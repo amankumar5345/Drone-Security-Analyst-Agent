@@ -1,12 +1,9 @@
 """API tests (no LLM keys needed: Q&A uses the deterministic fallback)."""
 from __future__ import annotations
 
-import os
-import subprocess
 import sys
 from pathlib import Path
 
-import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -112,7 +109,7 @@ def test_meaning_search_finds_the_intruders(client):
 
 
 def test_saved_upload_imports_as_a_scenario(client, tmp_path):
-    import base64, sys, time as _t
+    import time as _t
     sys.path.insert(0, "scripts")
     from import_upload import import_bundle
     frames = [{"t_s": i * 5, "image": _jpeg(), "detections": [{"class": "car", "score": 0.9, "bbox": [1, 2, 30, 20], "color": "red"}]}
@@ -254,6 +251,32 @@ def test_live_session_logs_and_alerts_as_frames_arrive(client, monkeypatch):
     b = client.get(f"/api/runs/{done['run_id']}/bundle").json()
     assert b["scene"] and len(b["frames"]) == 4 and any(a["rule_id"] == "V_VISION" for a in b["alerts"])
     assert client.post(f"/api/live/{sid}/frames", json={"t_s": 9}).status_code == 404
+
+
+def test_saved_live_runs_are_listed_newest_first(client):
+    sid = client.post("/api/live/sessions", json={"name": "Listed clip", "source": "file"}).json()["session_id"]
+    client.post(f"/api/live/{sid}/frames", json={"t_s": 0, "detections": [{"class": "car", "score": 0.7, "bbox": [60, 60, 30, 18]}],
+                                                 "image": _jpeg()})
+    run_id = client.post(f"/api/live/{sid}/finish").json()["run_id"]
+    r = client.get("/api/runs/recent").json()
+    top = r["runs"][0]
+    assert top["id"] == run_id and top["title"] == "Listed clip" and top["frames"] == 1 and top["thumb"].startswith("/media/")
+    assert r["keep_hours"] >= 1
+
+
+def test_a_saved_run_is_indexed_again_after_a_restart(client):
+    from api import main
+    from agent import index
+    sid = client.post("/api/live/sessions", json={"name": "Restart clip", "source": "file"}).json()["session_id"]
+    for i in range(3):
+        client.post(f"/api/live/{sid}/frames", json={"t_s": i, "detections": [{"class": "car", "score": 0.7, "bbox": [60 + 5 * i, 60, 30, 18]}]})
+    run_id = client.post(f"/api/live/{sid}/finish").json()["run_id"]
+    with main.LOCK:
+        index.delete_run(main.DB, run_id)                    # what a restart does: the index starts from the seed
+        main.DB.commit()
+    r = client.post("/api/ask", json={"run_id": run_id, "question": "How many vehicles were seen?"})
+    assert r.status_code == 200 and r.json()["answer"]
+    assert len(client.get(f"/api/runs/{run_id}/frames").json()["frames"]) == 3
 
 
 def test_live_session_watched_from_replay_can_be_discarded(client):

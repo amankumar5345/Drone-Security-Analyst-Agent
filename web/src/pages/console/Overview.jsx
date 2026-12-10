@@ -2,9 +2,9 @@ import { useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useData, useRun, useSelectedRun } from "../../lib/data";
 import { finalState } from "../../lib/replay";
-import { SEV, hhmm, sevColor } from "../../lib/format";
+import { SEV, sevColor } from "../../lib/format";
 import PropertyPlan from "../../components/PropertyPlan";
-import SceneMap from "../../components/SceneMap";
+import SceneMap, { whenIn } from "../../components/SceneMap";
 import { mmss } from "./SceneReplay";
 import { Counter, Empty, ErrorNote, Sev, Skeleton } from "../../components/ui";
 import { useState } from "react";
@@ -44,14 +44,14 @@ export function Timeline({ run, at, onSeek }) {
           <>
             <span className="tl-hover" style={{ left: `${pos(hover)}%` }} />
             <span className="tl-tip" style={{ left: `clamp(80px, ${pos(hover)}%, calc(100% - 80px))` }}>
-              {run.frames[hover]?.ts.slice(11, 16)}, {run.frames[hover]?.description}
+              {whenIn(run, run.frames[hover]?.ts)}, {run.frames[hover]?.description}
             </span>
           </>
         )}
       </div>
       <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6 }} className="small muted">
         {run.scene ? (<><span>0:00</span><span>{n} frames</span><span>{mmss(run.frames.at(-1).t_s || 0)}</span></>) : (<>
-        <span>{hhmm(run.frames[0].ts)}</span><span>{n} frames</span><span>{hhmm(run.expected && run.stats?.end ? run.stats.end : run.frames.at(-1).ts)}</span></>)}
+        <span>{whenIn(run, run.frames[0].ts)}</span><span>{n} frames</span><span>{whenIn(run, run.expected && run.stats?.end ? run.stats.end : run.frames.at(-1).ts)}</span></>)}
       </div>
     </div>
   );
@@ -144,7 +144,7 @@ export default function Overview() {
               <p className="small muted" style={{ margin: "0 0 6px" }}>Rare for the zone and hour, judged against four weeks of patrols. Context, not alerts.</p>
               {unusual.map((e) => (
                 <Link key={e.event_id} className="unusual-row" to={`/console/replay?run=${runId}&at=${frameIdx.get(e.frame_id) ?? 0}`}>
-                  <span className="clock">{hhmm(e.ts)}</span><span>{e.log_text}</span>
+                  <span className="clock">{whenIn(run, e.ts)}</span><span>{e.log_text}</span>
                 </Link>
               ))}
             </div>

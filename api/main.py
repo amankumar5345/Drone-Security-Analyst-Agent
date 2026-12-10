@@ -15,7 +15,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 import time
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -78,8 +78,35 @@ async def rate_limited(_: Request, exc: RateLimitExceeded):
                                    "hint": str(exc.detail)}}, status_code=429, headers={"Retry-After": "60"})
 
 
+def _reindex(run_id: str) -> bool:
+    """Footage files outlive the index (it is rebuilt from the seed on every start): index a saved
+    bundle again when a run is asked about, so Ask, search and the read API keep working."""
+    if not run_id.startswith("vid-") or not run_id[4:].isalnum():
+        return False
+    p = MEDIA / run_id[4:] / "run.json"
+    if not p.exists():
+        return False
+    b = json.loads(p.read_text())
+    with LOCK:
+        for f in b.get("frames", []):
+            index.write_frame(DB, f)
+        for e in b.get("events", []):
+            index.write_event(DB, e)
+        for a in b.get("alerts", []):
+            index.write_alert(DB, a)
+        for e in b.get("entities", []):
+            index.write_entity(DB, e)
+        for sm in b.get("summaries", []):
+            index.write_summary(DB, run_id, sm.get("scope", "run"), sm.get("from_ts"), sm.get("to_ts"), sm.get("text", ""))
+        index.write_run(DB, {"run_id": run_id, "scenario_id": run_id, "mode": "scene",
+                             "title": (b.get("scenario") or {}).get("title"), "started_at": (b.get("stats") or {}).get("start"),
+                             "stats": b.get("stats", {})})
+        DB.commit()
+    return True
+
+
 def _run_exists(run_id: str) -> None:
-    if not DB.execute("SELECT 1 FROM runs WHERE run_id=?", (run_id,)).fetchone():
+    if not DB.execute("SELECT 1 FROM runs WHERE run_id=?", (run_id,)).fetchone() and not _reindex(run_id):
         err("not_found", f"Run '{run_id}' not found", 404, "GET /api/scenarios lists available runs")
 
 
@@ -685,7 +712,7 @@ class SceneArea(BaseModel):
 
 class VideoJobBody(BaseModel):
     name: str = Field("Uploaded video", max_length=120)
-    detector: str = Field("coco-ssd", pattern="^(coco-ssd|yolo-visdrone)$")
+    detector: str = Field("coco-ssd", pattern="^(coco-ssd|yolo-coco|yolo-visdrone)$")
     zone: str = "driveway"                  # kept for old clients; real footage gets its own areas instead
     start: str | None = Field(None, pattern=r"^\d{1,2}:\d{2}$")
     interval_s: float = Field(1.0, ge=0.2, le=30)
@@ -767,6 +794,40 @@ def video_job(jid: str):
     if not j:
         err("not_found", "Video job not found or expired", 404, "Upload the video again")
     return {k: v for k, v in j.items() if k not in ("frames", "start_dt")}
+
+
+RUN_KEEP_S = int(env("RUN_KEEP_HOURS", "24") or 24) * 3600
+
+
+def _gc_runs() -> None:
+    """Saved live runs live in MEDIA (a temporary disk on the free plan): drop them after RUN_KEEP_HOURS."""
+    now = time.time()
+    for f in MEDIA.glob("*/run.json"):
+        if now - f.stat().st_mtime > RUN_KEEP_S and f.parent.name not in JOBS:
+            with LOCK:
+                index.delete_run(DB, f"vid-{f.parent.name}")
+                DB.commit()
+            shutil.rmtree(f.parent, ignore_errors=True)
+
+
+@app.get("/api/runs/recent")
+def recent_runs(limit: int = 12):
+    """Footage analysed on this server (live sessions and uploads), newest first, so every console
+    view can find them again after you leave the page."""
+    _gc_runs()
+    out = []
+    for f in sorted(MEDIA.glob("*/run.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:max(1, min(limit, 30))]:
+        try:
+            b = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        frames = b.get("frames") or []
+        out.append({"id": b["run_id"], "title": (b.get("scenario") or {}).get("title") or b["run_id"],
+                    "one_sentence": b.get("one_sentence", ""), "frames": len(frames), "alerts": len(b.get("alerts") or []),
+                    "thumb": next((fr.get("image_url") for fr in frames if fr.get("image_url")), None),
+                    "saved_at": datetime.fromtimestamp(f.stat().st_mtime, timezone.utc).isoformat(timespec="seconds"),
+                    "blurb": (b.get("scenario") or {}).get("blurb", "")})
+    return {"runs": out, "keep_hours": RUN_KEEP_S // 3600}
 
 
 @app.get("/api/runs/{run_id}/bundle")

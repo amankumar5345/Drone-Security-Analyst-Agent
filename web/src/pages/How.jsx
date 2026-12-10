@@ -16,26 +16,26 @@ const NODES = [
     what: "Each scenario is a timed list of frames: what the drone saw, written as text, plus its zone, altitude, battery and state. Thirteen carry hand-written ground truth (which alerts must fire, how many visits each vehicle made), so the agent can be scored.",
     files: ["scenarios/*.yaml", "config/property.yaml"] },
   { id: "video", x: 20, y: 136, w: 186, h: 64, t: "Live video", s: ["file, camera or screen", "detected as it plays"], g: "src",
-    what: "A video file, a camera or a shared screen is analysed as it plays: the browser draws a box on every object the detectors know (drone-trained YOLOv8n plus the 80-class model), sends the agent a frame a second, and every few seconds asks a free vision-language model (Gemini, then Groq) to describe the scene and report anything from fire to a fall. Logs and alerts appear the moment they happen. On the server, real footage takes its own path (scene mode): the frames are stitched into a map of the ground the drone covered, areas come from what you drew on the first frame or a ground grid, and behaviour rules (loitering, running, stopping in a no-parking area, gatherings) replace the house rules. Logs and alerts describe that video, in video time.",
-    files: ["web/src/lib/motion.js", "web/src/lib/yoloDetector.js", "agent/scene.py", "config/scene_rules.yaml"] },
+    what: "A video file, a camera or a shared screen is analysed as it plays. In the browser, two YOLOv8n detectors (one trained on drone footage for people and vehicles, one for 80 everyday object types) box every object, and the drone’s own motion is estimated from the picture. About once a second the boxes, a small frame and the motion go to the agent; every few seconds a keyframe goes to the vision model. On the server real footage runs through the scene engine: frames are stitched into a map of the ground the drone covered, areas come from what you drew or a ground grid, and footage rules measured in body lengths and seconds replace the house rules. Logs, scene summaries and alerts appear the moment the video reaches them, and stopping saves the session as a run you can replay, live again if you like.",
+    files: ["web/src/lib/liveEngine.js", "web/src/lib/yoloDetector.js", "web/src/lib/motion.js", "agent/scene.py", "api/main.py: /api/live"] },
   { id: "live", x: 20, y: 226, w: 186, h: 64, t: "Live on the server", s: ["streamed frame by frame", "or typed in by you"], g: "src",
     what: "Replay can stream any scenario through a fresh agent on the server, one frame at a time, over server-sent events. The live panel lets you type a new frame (“person climbing the fence”) into a running session.",
     files: ["api/main.py: /api/stream, /api/sandbox", "web/src/lib/stream.js"] },
   // agent chain
   { id: "perception", x: CHAIN_X, y: CHAIN_Y[0], w: CHAIN_W, h: CH, t: "Perception", s: ["text or boxes → detections"], g: "chain",
-    what: "Turns each frame into typed detections: class, colour, make, model, clothing, action, zone. Text goes to an LLM with a strict JSON schema (cached), or to a typo-tolerant parser when no key is set. Video boxes are mapped from detector classes.",
+    what: "Turns each frame into typed detections: class, colour, make, model, clothing, action, zone. Text goes to an LLM with a strict JSON schema (cached), or to a typo-tolerant parser when no key is set. Video boxes are mapped from detector classes (bags become packages, aircraft and boats vehicles, furniture is ignored), and vehicle colour is read from the pixels after white balance.",
     files: ["agent/perception/text_llm.py", "agent/perception/regex.py", "agent/video.py"] },
   { id: "telemetry", x: CHAIN_X, y: CHAIN_Y[1], w: CHAIN_W, h: CH, t: "Telemetry monitor", s: ["battery, gaps, geofence, altitude"], g: "chain",
     what: "Watches the drone itself. Missing telemetry, low or critical battery, leaving the geofence and flying outside the altitude band become safety events, with recovery when they clear.",
     files: ["agent/telemetry.py"] },
   { id: "memory", x: CHAIN_X, y: CHAIN_Y[2], w: CHAIN_W, h: CH, t: "Memory", s: ["entities, visits, dwell"], g: "chain",
-    what: "Matches each detection to someone or something already seen. Video boxes are matched by position first, after shifting remembered boxes by the drone’s own motion; text detections by type, colour, make and model, people only by clothing within one session. Visits open and close, dwell is timed per zone.",
+    what: "Matches each detection to someone or something already seen. Video boxes are placed on one ground plane built from the drone’s motion, so a parked car keeps its identity while the drone pans; text detections are matched by type, colour, make and model, people only by clothing within one session. Visits open and close, dwell is timed per zone.",
     files: ["agent/tracker.py"] },
-  { id: "rules", x: CHAIN_X, y: CHAIN_Y[3], w: CHAIN_W, h: CH, t: "Rules", s: ["12 readable rules + context"], g: "chain", hot: true,
-    what: "Twelve rules in a YAML file decide every alert, using what memory knows: after hours, restricted zone, dwell, visit count, registered or not. Context can hold a rule back (a courier waiting while a delivery van is on site), and so can the owner’s feedback.",
-    files: ["config/rules.yaml", "agent/rules.py"] },
+  { id: "rules", x: CHAIN_X, y: CHAIN_Y[3], w: CHAIN_W, h: CH, t: "Rules", s: ["house rules or footage rules"], g: "chain", hot: true,
+    what: "Readable YAML rules decide every alert, using what memory knows. For the simulated property, twelve house rules: after hours, restricted zone, dwell, visit count, registered or not; context can hold one back (a courier waiting while a delivery van is on site), and so can the owner’s feedback or a rule you wrote in plain English. For real footage, sixteen footage rules that work on any video: loitering, running, several people running, a possible fall, gatherings and large crowds, a bag left alone, a knife or bat, animals, a vehicle stopping, your drawn areas, poor visibility, and after hours only when the recording time is known.",
+    files: ["config/rules.yaml", "config/scene_rules.yaml", "agent/rules.py", "agent/custom_rules.py"] },
   { id: "alerts", x: CHAIN_X, y: CHAIN_Y[4], w: CHAIN_W, h: CH, t: "Alert manager", s: ["dedupe, escalate, resolve"], g: "chain",
-    what: "A repeated hit updates one alert instead of creating another. Alerts that persist escalate; minor ones resolve when the subject leaves. Each alert keeps its evidence frames.",
+    what: "A repeated hit updates one alert instead of creating another. Alerts that persist escalate; minor ones resolve when the subject leaves. Each alert keeps its evidence frames. Events the vision model is sure of (60% or more) arrive here too, with a severity set by their type.",
     files: ["agent/alerts.py"] },
   { id: "analyst", x: CHAIN_X, y: CHAIN_Y[5], w: CHAIN_W, h: CH, t: "Analyst", s: ["a reason and one action"], g: "chain", hot: true,
     what: "New and escalated alerts get a plain reason and one recommended action. An LLM writes it when a key is set, a fact template otherwise. It may raise severity one level, never lower it, and it never invents facts outside the alert.",
@@ -47,6 +47,9 @@ const NODES = [
   { id: "llm", x: 520, y: 56, w: 160, h: 44, t: "Free LLMs", s: ["Gemini, then Groq"], g: "ctx",
     what: "An OpenAI-compatible provider chain: Gemini first, Groq if it fails or runs out of quota, then the deterministic fallback. Every response is cached by prompt, so rebuilding costs nothing. Nothing depends on a key being present.",
     files: ["agent/providers.py", "agent/cache.py", "cache/*.jsonl"] },
+  { id: "vision", x: 520, y: 280, w: 160, h: 44, t: "Vision model", s: ["Gemini: sees anything"], g: "ctx",
+    what: "For live video, a keyframe every few seconds goes to a free vision-language model. It describes the scene in a sentence, boxes any object the detectors can’t name, and reports events from a fixed list: fire, smoke, weapon, fight, fall, crash, medical emergency, flood, climbing, trespass, vandalism, theft, suspicious object, crowd panic, hazard, wildlife. Its answer is cleaned to a strict contract. A busy model is retried, then older Flash models and Groq are tried; a per-minute cap protects the free quota. Without a key, everything else still works.",
+    files: ["agent/vision.py", "api/main.py: /api/live/{id}/look"] },
   { id: "routine", x: 520, y: 168, w: 160, h: 44, t: "Learned routine", s: ["rare for this hour?"], g: "ctx",
     what: "Learned from four weeks of (simulated) patrols: on how many days each object type was seen in each zone around each hour. A sighting seen on under 10% of days becomes an “unusual for the hour” insight. Insights are context, kept apart from alerts.",
     files: ["agent/routine.py", "config/routine.yaml", "scripts/learn_routine.py"] },
@@ -55,15 +58,15 @@ const NODES = [
     files: ["agent/feedback.py", "web/src/components/Feedback.jsx"] },
   // store
   { id: "index", x: 730, y: 46, w: 150, h: 390, t: "Index", s: ["SQLite + FTS5"], g: "store",
-    what: "Everything is written as it happens: frames with full-text search, detections with boxes, entities and visits, events (arrivals, dwell, unusual), alerts, rolling summaries and feedback. Queries by time, object, zone or words take under a millisecond at 20 drones’ worth of frames.",
+    what: "Everything is written as it happens: frames with full-text search, detections with boxes, entities and visits, events (arrivals, dwell, scene summaries, unusual), alerts, rolling summaries and feedback. Queries by time, object, zone or words take under a millisecond at 20 drones’ worth of frames. Saved footage runs are also kept as files and indexed again on demand after a restart.",
     files: ["db/schema.sql", "agent/index.py", "agent/memory.py"],
     rows: ["frames", "detections", "entities", "visits", "events", "alerts", "summaries", "feedback"] },
   // interfaces
   { id: "api", x: 930, y: 46, w: 150, h: 120, t: "API", s: ["FastAPI", "REST, SSE stream", "Q&A agent"], g: "out",
-    what: "Read endpoints for runs, frames, entities, alerts and summaries; the live stream and sandbox; video jobs; feedback; and the Q&A agent, which answers only through tools over the index and cites the frames it used. Rate-limited for the free host.",
+    what: "Read endpoints for runs, frames, entities, alerts and summaries; live video sessions (frames, vision looks, finish or discard); recent runs; the scenario stream and sandbox; custom rules with what-if tests; feedback; and the Q&A agent, which answers only through tools over the index and cites the frames it used. Rate-limited for the free host.",
     files: ["api/main.py", "agent/qa/"] },
-  { id: "console", x: 930, y: 196, w: 150, h: 86, t: "Console", s: ["map, replay, alerts", "visitors, index, ask"], g: "out",
-    what: "React dashboard: property plan with live heat, frame-by-frame replay, alerts with evidence, visitors and their visits, the searchable frame index, questions, real video and the evaluation. Saved runs load as static files, so it works while the server wakes.",
+  { id: "console", x: 930, y: 196, w: 150, h: 86, t: "Console", s: ["live video, replay", "alerts, index, ask"], g: "out",
+    what: "React dashboard: live video analysis, replay (recorded, or live again for footage), the property plan or the footage map, alerts with evidence and owner feedback, visitors and their visits, the searchable frame index, questions, rules in plain English, an incident report and the evaluation. Saved runs load as static files, so it works while the server wakes.",
     files: ["web/src/pages/console/", "web/src/components/PropertyPlan.jsx"] },
   { id: "phone", x: 930, y: 312, w: 150, h: 50, t: "Phone alerts", s: ["Telegram, optional"], g: "out",
     what: "High and critical alerts from live sessions, streams and uploads can go to a Telegram chat. Set two environment variables on the server; it is off otherwise.",
@@ -73,7 +76,7 @@ const NODES = [
     what: "Runs every scenario through the agent and through the ablations (no memory, no typo repair, LLM-only), scores them against ground truth and writes the seed database, the run files the console loads and the metrics.",
     files: ["scripts/build.py", "agent/evaluate.py", "agent/llm_only.py"] },
   { id: "train", x: 300, y: 512, w: 235, h: 60, t: "Detector training", s: ["→ ONNX model for the browser"], g: "off",
-    what: "Fine-tunes YOLOv8n on VisDrone drone imagery (recall 16% → 36%, small objects 5% → 21%) and exports it to ONNX, which the browser runs on uploaded video.",
+    what: "Fine-tunes YOLOv8n on VisDrone drone imagery, sweeps input size and tiling (F1 52% at 640 px to 63% at 960 px with 2×2 tiles), and exports it to ONNX, which the browser runs on live video next to the standard 80-class model.",
     files: ["scripts/train_visdrone.py", "notebooks/train_visdrone_gpu.ipynb"] },
   { id: "learn", x: 560, y: 512, w: 235, h: 60, t: "Routine learning", s: ["→ routine baseline"], g: "off",
     what: "Simulates four weeks of patrols from the household routine and learns the per-zone, per-hour baseline the agent uses for “unusual for the hour”.",
@@ -139,6 +142,7 @@ function Architecture({ sel, onSelect }) {
       <path d={`M520 ${cy(BY_ID.llm) + 10} H500 V${cy(BY_ID.analyst)} H${CHAIN_X + CHAIN_W + 4}`} className="wire soft" markerEnd="url(#ah)" />
       <path d={`M520 ${cy(BY_ID.routine)} H${CHAIN_X + CHAIN_W + 4}`} className="wire soft" markerEnd="url(#ah)" />
       <path d={`M520 ${cy(BY_ID.feedback)} H${CHAIN_X + CHAIN_W + 4}`} className="wire soft" markerEnd="url(#ah)" />
+      <path d={`M520 ${cy(BY_ID.vision)} H${CHAIN_X + CHAIN_W + 4}`} className="wire soft" markerEnd="url(#ah)" />
       {/* agent → index → API → console, phone */}
       <path d={`M482 414 H${idx.x - 4}`} className="wire" markerEnd="url(#ah)" />
       <text x={560} y={406} className="note">writes every frame</text>
@@ -168,10 +172,10 @@ const STEPS = [
   ["Telemetry check", "telemetry", "Battery, signal, geofence and altitude are checked before anything else, so a drone in trouble is flagged even on an empty frame."],
   ["Memory", "memory", "Remembered boxes are shifted by the drone’s motion, then each detection is matched to an entity: by position for video, by make, model and colour for text, by clothing for people. Arrivals, returns, moves and departures are logged with the zone and time."],
   ["Routine check", "routine", "For each arrival the agent asks how often this type of object is seen in this zone around this hour. If rarely, it logs an “unusual for the hour” insight. No alert is raised by this."],
-  ["Rules", "rules", "Each observation is tested against the twelve rules. Context and owner feedback can hold a rule back; the reason is recorded."],
-  ["Alert manager", "alerts", "A hit opens an alert or updates the one already open for that subject. Persistent alerts escalate, minor ones resolve when the subject leaves."],
+  ["Rules", "rules", "Each observation is tested against the rules: the house rules for the simulated property, the footage rules for real video, plus any rule you wrote. Context and owner feedback can hold a rule back; the reason is recorded."],
+  ["Alert manager", "alerts", "A hit opens an alert or updates the one already open for that subject. Persistent alerts escalate, minor ones resolve when the subject leaves. On live video, what the vision model reports arrives here too."],
   ["Analyst and response", "analyst", "New and escalated alerts get a reason, one action and a drone command. High and critical alerts can go to a phone."],
-  ["Index and notes", "index", "The frame, detections, events and alerts are written to SQLite at once. Every ten frames the log is condensed into a short note; the run summary is built from those notes, so cost stays flat on long footage."],
+  ["Index and notes", "index", "The frame, detections, events and alerts are written to SQLite at once. On footage, every ten seconds the log says what is in view and what it is doing; on scenarios, every ten frames the log is condensed into a note. The run summary is built from those, so cost stays flat on long footage."],
   ["Answers", "api", "Questions are answered by a tool-calling agent that can only search this index, so every answer points to the frames behind it."],
 ];
 
@@ -179,7 +183,7 @@ const STEPS = [
 
 const FLOWS = [
   ["Saved runs", "What the console shows by default, ready instantly.", ["Scenario YAML", "build.py runs the agent", "Seed database, run files, metrics", "Console replays them"]],
-  ["Live video", "A clip, camera or screen, analysed as it plays.", ["Detectors box every object, every frame", "A frame a second to the agent: logs and alerts", "A keyframe every few seconds to the vision model", "Stop: saved as a run with its map"]],
+  ["Live video", "A clip, camera or screen, analysed as it plays.", ["Detectors box every object, every frame", "A frame a second to the agent: logs and alerts", "A keyframe every few seconds to the vision model", "Stop: saved as a run; replay it recorded or live"]],
   ["Live on the server", "The agent working in real time.", ["Replay: Live on the server", "GET /api/stream", "One frame processed per tick", "Server-sent event updates map, log, alerts"]],
   ["Questions", "Follow-up questions about any run.", ["Ask", "Gemini or Groq picks tools", "Search frames, alerts, visitors, unusual", "Answer with cited frames; no key → rule-based router"]],
 ];
@@ -187,7 +191,8 @@ const FLOWS = [
 const STACK = [
   ["Agent", "Python 3.11, Pydantic, YAML rules", "Readable, testable, no framework lock-in"],
   ["Language models", "Gemini and Groq free tiers, OpenAI-compatible client", "Fallback chain and a response cache; works with no key at all"],
-  ["Vision", "YOLOv8n fine-tuned on VisDrone, ONNX Runtime Web; COCO-SSD", "Runs in the visitor’s browser, so the free server needs no GPU"],
+  ["Detection", "YOLOv8n fine-tuned on VisDrone + YOLOv8n (80 classes), ONNX Runtime Web", "Runs in the visitor’s browser, so the free server needs no GPU"],
+  ["Vision model", "Gemini Flash (with fallbacks), Groq vision", "Understands anything in view; capped per minute for the free quota"],
   ["Storage", "SQLite with FTS5", "One file, full-text search, sub-millisecond queries at this scale"],
   ["API", "FastAPI, server-sent events, slowapi rate limits", "Streaming without websockets; safe on a shared demo"],
   ["Dashboard", "React, Vite, Framer Motion, three.js", "Static files for saved runs, so it works while the server wakes"],
@@ -213,8 +218,8 @@ export default function How() {
       </nav>
       <main className="page" style={{ maxWidth: 1180, margin: "0 auto", position: "relative", zIndex: 2 }}>
         <h1 className="d-1" style={{ margin: "40px 0 18px", maxWidth: "11ch" }}>How a frame becomes a decision</h1>
-        <p className="lede">One agent pipeline runs in three places: offline, to build the saved runs and score them; on the server, for live streams, your typed frames and uploaded video; and behind every answer in Ask.
-          Rules decide alerts, memory supplies the facts, and language models only explain and describe.</p>
+        <p className="lede">One agent pipeline runs in three places: offline, to build the saved runs and score them; on the server, for live video, live streams and your typed frames; and behind every answer in Ask.
+          Rules decide alerts, memory supplies the facts, and language and vision models describe, explain and report what they see.</p>
 
         <section id="arch" className="sheet" style={{ marginTop: 48, scrollMarginTop: 80 }}>
           <div style={{ display: "flex", alignItems: "baseline", gap: 16, flexWrap: "wrap" }}>
@@ -267,7 +272,7 @@ export default function How() {
           <div className="split" style={{ alignItems: "start" }}>
             <div style={{ display: "grid", gap: 14 }}>
               <p style={{ margin: 0 }}>Expensive work happens offline: model calls are cached in the repository, the detector is trained once and runs in your browser, and the saved runs are static files.
-                The free server only does the cheap work: streaming, live frames, uploads and answers.</p>
+                The free server only does the cheap work: tracking, rules, the index and answers; the vision model is a free API.</p>
               <p style={{ margin: 0 }}>When the free LLM quota runs out, every stage falls back to deterministic code: the parser, fact-based explanations and a query router. Answers say which one produced them.</p>
               <p style={{ margin: 0 }}>At fleet scale the design becomes one queue per drone, stateless workers keyed by property, tracker state in Redis and Postgres instead of SQLite. One worker already handles about 1,400 frames a second.</p>
             </div>

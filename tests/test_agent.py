@@ -217,3 +217,15 @@ def test_routine_insights_do_not_change_alerts():
     assert [e for e in intr["events"] if e["kind"] == "UNUSUAL"]
     base = run_scenario(load_scenario("scenarios/04_intrusion.yaml"), mode="baseline")
     assert not [e for e in base["events"] if e["kind"] == "UNUSUAL"]
+
+
+def test_how_many_questions_count_the_right_thing():
+    # "how many" used to match the person word "man"
+    from agent import index
+    from agent.qa.fallback import answer
+    conn = index.init_db(":memory:")
+    run("02_repeat_visitor", conn=conn)
+    rid = conn.execute("SELECT run_id FROM runs").fetchone()[0]
+    assert answer(conn, rid, "How many trucks?")["answer"].startswith("Across") and "1 truck: Blue Ford F150" in answer(conn, rid, "How many trucks?")["answer"]
+    assert "2 people" in answer(conn, rid, "how many people were seen?")["answer"]
+    assert answer(conn, rid, "How many people came to the gate?")["answer"] == "No frame in this run shows anyone at the main gate."

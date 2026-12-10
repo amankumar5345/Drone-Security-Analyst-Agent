@@ -327,7 +327,7 @@ export default function SceneReplay({ run }) {
       <div className="scene-replay" style={{ marginTop: 28 }}>
         <SceneMap run={run} t={t} onSeek={seek} />
         <div className="frame-card">
-          <div className="clock">{mmss(t)} <span className="small muted" style={{ fontFamily: "var(--text)" }}>into the clip, {frame?.ts?.slice(11, 19)} on the clock</span></div>
+          <div className="clock">{mmss(t)} <span className="small muted" style={{ fontFamily: "var(--text)" }}>into the clip{run.stats?.clock_known === false ? "" : `, ${frame?.ts?.slice(11, 19)} on the clock`}</span></div>
           <p className="desc" style={{ fontSize: 18 }}>{frame?.description}</p>
           <DetChips dets={frame?.detections || []} />
           <div className="tele">

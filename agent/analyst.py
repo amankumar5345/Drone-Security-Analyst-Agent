@@ -10,7 +10,7 @@ import json
 import logging
 
 from agent.cache import JsonlCache
-from agent.config import CONFIG_DIR, Property, hhmm
+from agent.config import CONFIG_DIR, Property
 from agent.providers import AllProvidersFailed, get_chain
 from agent.schemas import SEVERITY_ORDER, Alert
 

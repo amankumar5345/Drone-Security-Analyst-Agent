@@ -99,7 +99,7 @@ export default function LiveAnalyze({ clip = null, defaults = null, embedded = f
       await new Promise((r) => setTimeout(r, 400));
       setPreview(still(v));
       v.pause();
-    } catch (e) {
+    } catch {
       setErr(kind === "camera" ? "The camera could not be opened. Allow camera access in your browser and try again." :
         "Screen sharing was cancelled or is not available in this browser.");
     }
@@ -200,6 +200,7 @@ export default function LiveAnalyze({ clip = null, defaults = null, embedded = f
       const r = await api(`/api/live/${session.current.session_id}/finish${save ? "" : "?save=false"}`, { method: "POST" });
       session.current.closed = true;
       if (r.run_id && source === "file") await saveVideo(r.run_id, file);
+      if (r.run_id) window.dispatchEvent(new Event("vigil:runs"));
       if (!save) { setPhase("setup"); return; }
       setResult(r);
       setPhase("done");

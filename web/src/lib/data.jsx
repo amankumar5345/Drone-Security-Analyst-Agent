@@ -77,6 +77,24 @@ export function DataProvider({ children }) {
 
 export const useData = () => useContext(DataCtx);
 
+/* Footage analysed on this server (live sessions, uploads), for the run picker and the Live video page.
+   Refreshed when a session is saved (event "vigil:runs") and when the tab comes back into view. */
+export function useRecentRuns() {
+  const { health } = useData();
+  const [state, setState] = useState({ runs: [], keep: 24 });
+  const online = health.state === "online";
+  useEffect(() => {
+    if (!online) return undefined;
+    let alive = true;
+    const load = () => api("/api/runs/recent").then((r) => alive && setState({ runs: r.runs, keep: r.keep_hours })).catch(() => {});
+    load();
+    window.addEventListener("vigil:runs", load);
+    window.addEventListener("focus", load);
+    return () => { alive = false; window.removeEventListener("vigil:runs", load); window.removeEventListener("focus", load); };
+  }, [online]);
+  return state;
+}
+
 export function cacheRun(run) { runCache.set(run.run_id, run); }
 
 export function useRun(runId) {

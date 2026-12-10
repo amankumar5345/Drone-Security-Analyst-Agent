@@ -5,7 +5,7 @@
    new patch to the right. Positions are estimates from image motion, not GPS. */
 import { useMemo } from "react";
 import { mediaUrl } from "../lib/data";
-import { SEV } from "../lib/format";
+import { SEV, hhmm } from "../lib/format";
 
 const KIND_COLOR = { restricted: "var(--heat-high)", no_parking: "var(--heat-medium)", watch: "var(--clear)" };
 const CLASS_COLOR = { person: "var(--heat-high)", vehicle: "var(--heat-low)" };
@@ -18,6 +18,15 @@ export function eventTime(run, ts) {
   const f0 = run.frames[0];
   const t0 = Date.parse(f0.ts) / 1000 - (f0.t_s ?? 0);
   return Date.parse(ts) / 1000 - t0;
+}
+
+const mmss = (x) => `${Math.floor(Math.max(0, x) / 60)}:${String(Math.floor(Math.max(0, x) % 60)).padStart(2, "0")}`;
+
+/* A moment in a run, as people should read it: the clock for scenarios and footage with a known
+   recording time, time into the video (m:ss) when the recording time is not known. */
+export function whenIn(run, ts) {
+  if (!ts) return "";
+  return run?.scene && run.stats?.clock_known === false ? mmss(eventTime(run, ts)) : hhmm(ts);
 }
 
 export default function SceneMap({ run, t = null, focusZone, focusEntity, compact = false, onSeek }) {

@@ -115,7 +115,9 @@ def main() -> None:
     (OUT / "index.json").write_text(json.dumps({
         "property": prop.raw, "scenarios": scenario_cards,
         "rules": [{k: r.get(k) for k in ("id", "category", "severity", "text", "window", "zones", "dwell_min")} for r in rules],
-        "generated_at": metrics["generated_at"], "llm_enabled": use_llm}, indent=1, default=str))
+        "generated_at": metrics["generated_at"], "llm_enabled": use_llm,
+        # optional results from scripts/visdrone.py (needs the 1.5 GB VisDrone-VID download)
+        "has_visdrone_eval": (OUT / "visdrone_eval.json").exists()}, indent=1, default=str))
     (OUT / "metrics.json").write_text(json.dumps(metrics, indent=1, default=str))
     conn.commit()
     conn.execute("VACUUM")

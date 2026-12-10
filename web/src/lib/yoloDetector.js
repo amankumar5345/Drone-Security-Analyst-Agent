@@ -1,6 +1,6 @@
 /* YOLOv8n fine-tuned on VisDrone, running in the browser with ONNX Runtime Web (WebAssembly).
    Letterbox to the model size, run once, decode [1, 4 + classes, anchors], then per-class NMS.
-   Output uses the same shape as COCO-SSD: { class, score, bbox: [x, y, w, h] } in canvas pixels. */
+   Output: { class, score, bbox: [x, y, w, h] } in canvas pixels, the shape the agent API expects. */
 
 const MAP = { pedestrian: "person", people: "person", bicycle: "bicycle", car: "car", van: "van", truck: "truck",
   tricycle: "tricycle", "awning-tricycle": "tricycle", bus: "bus", motor: "motorcycle" };

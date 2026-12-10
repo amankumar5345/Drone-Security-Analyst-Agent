@@ -1,7 +1,8 @@
+import { whenIn } from "../../components/SceneMap";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, useData, useRun, useSelectedRun } from "../../lib/data";
-import { hhmm, zoneLabel } from "../../lib/format";
+import { zoneLabel } from "../../lib/format";
 import { DetChips, Drawer, Empty, ErrorNote, FrameDetail, Skeleton } from "../../components/ui";
 
 const ALIASES = { people: "person", persons: "person", trucks: "truck", cars: "car", vans: "van", vehicles: "vehicle", bike: "motorbike", scooter: "motorbike", pickup: "truck", "f-150": "f150" };
@@ -30,6 +31,14 @@ const PRESETS = [
   ["People after 22:00", { object: "person", from: "22:00", to: "05:00" }],
   ["Everything at the main gate", { zone: "main_gate" }],
   ["Frames mentioning smoke", { q: "smoke" }],
+];
+
+// real footage has no gate or shed: offer searches that fit any clip
+const FOOTAGE_PRESETS = [
+  ["Every person", { object: "person" }],
+  ["Every vehicle", { object: "vehicle" }],
+  ["Trucks and buses", { object: "truck" }],
+  ["White cars", { object: "white car" }],
 ];
 
 const EXAMPLES = ["anyone acting suspicious near the back", "deliveries", "danger", "vehicles arriving", "someone at the gate at night"];
@@ -72,8 +81,8 @@ function MeaningSearch({ runId, run, index, onOpen }) {
               {res.results.map(({ frame: f, why, score }) => (
                 <tr key={f.frame_id} className="click" tabIndex={0} onClick={() => onOpen(run?.frames.find((x) => x.frame_id === f.frame_id) || f)}
                   onKeyDown={(e) => e.key === "Enter" && onOpen(f)}>
-                  <td className="num" style={{ fontSize: 17 }}>{hhmm(f.ts)}</td>
-                  <td>{zoneLabel(index, f.zone)}</td>
+                  <td className="num" style={{ fontSize: 17 }}>{whenIn(run, f.ts)}</td>
+                  <td>{zoneLabel(index, f.zone || run?.frames.find((x) => x.frame_id === f.frame_id)?.zone)}</td>
                   <td>{f.description}</td>
                   <td>{why.length ? <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>{why.map((w) => <span key={w} className="chip">{w}</span>)}</span> : <span className="small muted">similarity {score}</span>}</td>
                 </tr>
@@ -116,6 +125,7 @@ export default function FrameIndex() {
   // real footage has its own areas; list the ones where something was seen
   const used = run?.scene ? new Set(run.frames.flatMap((f) => f.detections.map((d) => d.zone))) : null;
   const zones = run?.scene ? Object.fromEntries(Object.entries(run.scene.zones).filter(([k]) => used.has(k))) : index?.property?.zones || {};
+  const byId = new Map((run?.frames || []).map((x) => [x.frame_id, x]));     // the run's own frames carry footage areas
   const apply = (f) => { const next = { object: "", zone: "", from: "", to: "", q: "", ...f }; setForm(next); setQuery(next); };
 
   return (
@@ -146,7 +156,7 @@ export default function FrameIndex() {
         <button className="btn">Search</button>
       </form>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", margin: "14px 0 22px" }}>
-        {PRESETS.map(([l, f]) => <button key={l} className="chip" onClick={() => apply(f)}>{l}</button>)}
+        {(run?.scene ? FOOTAGE_PRESETS : PRESETS).map(([l, f]) => <button key={l} className="chip" onClick={() => apply(f)}>{l}</button>)}
         <button className="chip" onClick={() => apply({})}>Clear</button>
       </div>
 
@@ -162,8 +172,8 @@ export default function FrameIndex() {
                 {res.frames.map((f) => (
                   <tr key={f.frame_id} className="click" onClick={() => setFrame(run?.frames.find((x) => x.frame_id === f.frame_id) || f)} tabIndex={0}
                     onKeyDown={(e) => e.key === "Enter" && setFrame(f)}>
-                    <td className="num" style={{ fontSize: 17 }}>{hhmm(f.ts)}</td>
-                    <td>{zoneLabel(index, f.telemetry?.zone || f.zone)}</td>
+                    <td className="num" style={{ fontSize: 17 }}>{whenIn(run, f.ts)}</td>
+                    <td>{zoneLabel(index, f.telemetry?.zone || f.zone || byId.get(f.frame_id)?.zone)}</td>
                     <td>{f.description}</td>
                     <td><DetChips dets={f.detections} /></td>
                   </tr>

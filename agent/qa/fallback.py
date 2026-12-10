@@ -71,7 +71,38 @@ def answer(conn, run_id: str, question: str) -> dict:
         return {"answer": f"Across {c['frames']} frames I tracked {body}.", "citations": cites,
                 "tools": ["count_objects", "search_entities"]}
 
-    m = re.search(rf"(?:{COLOR}\s+)?(?:\w+\s+)?{OBJ_WORDS}", q)
+    # word boundaries matter: without them "how many" matches "man"
+    m = re.search(rf"\b(?:{COLOR}\s+)?(?:\w+\s+)?{OBJ_WORDS}\b", q)
+    scoped = bool(re.search(r"\b(gate|garage|driveway|backyard|shed|fence|door|parking|\d{1,2}:\d{2}|midnight|night)\b", q))
+    if m and re.search(r"\bhow many\b", q) and not re.search(r"\bhow many times\b", q) and not scoped:
+        word = m.group(2)
+        colour = m.group(1)
+        cls = ("person" if re.match(r"(people|persons?|person|man|men)$", word) else
+               "vehicle" if re.match(r"(trucks?|cars?|vans?|vehicles?|bikes?|scooters?|motorbikes?|f150|innova|swift)$", word) else
+               "animal" if re.match(r"(dogs?|animals?)$", word) else None)
+        if cls:
+            c = call_tool(conn, run_id, "count_objects", {})
+            kind = word[:-1] if word.endswith("s") and word not in ("people",) else word
+            generic = kind in ("vehicle", "person", "people", "animal", "man", "men")
+            if generic and not colour:
+                items = c["by_class"].get(cls, [])
+            else:                                    # a type or colour: match on what the tracker recorded
+                text = " ".join(w for w in (colour, None if generic else kind) if w)
+                found = call_tool(conn, run_id, "search_entities", {"text": text})["entities"]
+                of_cls = {i["entity_id"] for i in c["by_class"].get(cls, [])}
+                items = [{"label": e["label"], "visits": len(e["visits"])} for e in found if e["entity_id"] in of_cls]
+            ents = call_tool(conn, run_id, "search_entities", {"text": cls})["entities"]
+            cites = [e["visits"][0]["frame_ids"][0] for e in ents if e["visits"] and e["visits"][0]["frame_ids"]][:6]
+            one, many = {"person": ("person", "people"), "vehicle": ("vehicle", "vehicles"), "animal": ("animal", "animals")}[cls]
+            if not generic:
+                one, many = kind, kind + "s"
+            what = (colour + " " if colour else "") + (one if len(items) == 1 else many)
+            names = ", ".join(i["label"] + (f" ({i['visits']} visits)" if i["visits"] > 1 else "") for i in items[:10])
+            more = f", and {len(items) - 10} more" if len(items) > 10 else ""
+            body = f"{len(items)} {what}" + (f": {names}{more}" if items else "")
+            return {"answer": f"Across {c['frames']} frames I tracked {body}.", "citations": cites,
+                    "tools": ["count_objects", "search_entities"]}
+
     if re.search(r"\b(when|how many times|visits?|come back|came back|return)", q) and m:
         words = " ".join(w for w in (m.group(1), m.group(2)) if w)
         ents = call_tool(conn, run_id, "search_entities", {"text": words})["entities"]
@@ -99,7 +130,10 @@ def answer(conn, run_id: str, question: str) -> dict:
     if obj or f or t or zone:
         res = call_tool(conn, run_id, "search_frames", {"object": obj, "from_ts": f, "to_ts": t, "zone": zone})
         if not res["frames"]:
-            return {"answer": "No indexed frames matched that.", "citations": [], "tools": ["search_frames"]}
+            what = {"person": "anyone", "people": "anyone"}.get(obj or "", obj or "anything")
+            where = f" at the {zone.replace('_', ' ')}" if zone else ""
+            when = f" between {f} and {t}" if f and t else f" after {f}" if f else f" before {t}" if t else ""
+            return {"answer": f"No frame in this run shows {what}{where}{when}.", "citations": [], "tools": ["search_frames"]}
         lines = [f"{x['time']}  {(x['zone'] or 'unknown').replace('_', ' ')}: {x['description']}" for x in res["frames"][:10]]
         more = f"\n…and {res['total'] - 10} more." if res["total"] > 10 else ""
         return {"answer": f"{res['total']} matching frame{'s' if res['total'] != 1 else ''}:\n" + "\n".join(lines) + more,

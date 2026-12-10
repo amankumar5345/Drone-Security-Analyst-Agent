@@ -11,6 +11,7 @@ const SUGGEST = {
   "03_night_loiter": ["Who was at the gate at midnight?", "Why was the alert raised?", "What objects were in the video?", "Summarise this run"],
   "04_intrusion": ["What happened near the shed?", "Any critical alerts?", "How many people were there?", "Summarise this run"],
   "05_drone_safety": ["Any drone safety alerts?", "What happened to the battery?", "Summarise this run", "Any alerts?"],
+  footage: ["Summarise this run", "How many vehicles were seen?", "How many people were seen?", "Any alerts?"],
 };
 
 export default function Ask() {
@@ -69,7 +70,7 @@ export default function Ask() {
             <div style={{ display: "grid", gap: 14, alignContent: "start" }}>
               <p className="muted" style={{ margin: 0 }}>Try one of these, or write your own.</p>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {(SUGGEST[runId] || SUGGEST.default).map((s) => <button key={s} className="chip" onClick={() => ask(s)}>{s}</button>)}
+                {(SUGGEST[runId] || (run?.scene ? SUGGEST.footage : SUGGEST.default)).map((s) => <button key={s} className="chip" onClick={() => ask(s)}>{s}</button>)}
               </div>
             </div>
           )}
@@ -104,7 +105,7 @@ export default function Ask() {
         <form data-tour="ask" className="chat-input" onSubmit={(e) => { e.preventDefault(); ask(text); }}>
           <label htmlFor="q" className="sr-only" style={{ position: "absolute", left: -9999 }}>Question</label>
           <input id="q" className="input" value={text} onChange={(e) => setText(e.target.value)} maxLength={300}
-            placeholder="When did the blue truck come back?" autoComplete="off" />
+            placeholder={run?.scene ? "How many white cars were seen?" : "When did the blue truck come back?"} autoComplete="off" />
           <button className="btn" disabled={busy || !text.trim()} aria-label="Ask"><IconSend size={18} /> Ask</button>
         </form>
       </div>

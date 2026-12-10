@@ -230,8 +230,13 @@ function Scale() {
 const pct = (v) => (v == null ? "–" : `${Math.round(v * 100)}%`);
 
 function VisDrone() {
+  const { index } = useData();
   const [d, setD] = useState(undefined);
-  useEffect(() => { fetch("/data/visdrone_eval.json").then((r) => (r.ok ? r.json() : null)).then(setD).catch(() => setD(null)); }, []);
+  useEffect(() => {
+    if (!index) return;
+    if (!index.has_visdrone_eval) { setD(null); return; }       // not run yet: show how to run it
+    fetch("/data/visdrone_eval.json").then((r) => (r.ok ? r.json() : null)).then(setD).catch(() => setD(null));
+  }, [index]);
   if (d === undefined) return null;
   const t = d?.tracking, det = d?.detection, td = d?.tracking_detector;
   return (

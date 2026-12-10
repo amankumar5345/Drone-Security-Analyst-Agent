@@ -313,11 +313,11 @@
    "start": "2026-12-10T16:10:00+05:30",
    "end": "2026-12-10T16:13:28+05:30",
    "frames": 21,
-   "alerts": 2,
+   "alerts": 3,
    "entities": 499,
    "top_severity": "MEDIUM",
    "split": "video",
-   "one_sentence": "In 3:28 of footage the drone covered 4 separate views and the agent tracked 386 vehicles and 113 people; it raised 2 alerts, the most serious medium: \u201cSilver car #4 stopped in no-parking area 'Zebra crossing' for 32 s, 0:40\u201d.",
+   "one_sentence": "In 3:28 of footage the drone covered 4 separate views and the agent tracked 386 vehicles and 113 people; it raised 3 alerts, the most serious medium: \u201cSilver car #4 stopped in no-parking area 'Zebra crossing' for 32 s, 0:40\u201d.",
    "thumb": "/data/visdrone/40_visdrone_gateway/frame_0001.jpg"
   }
  ],
@@ -445,6 +445,7 @@
    "dwell_min": null
   }
  ],
- "generated_at": "2026-12-10 19:58",
- "llm_enabled": false
+ "generated_at": "2026-12-11 00:38",
+ "llm_enabled": false,
+ "has_visdrone_eval": false
 }
