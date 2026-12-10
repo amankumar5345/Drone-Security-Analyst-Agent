@@ -76,6 +76,17 @@ def write_frame(conn, f: dict) -> None:
              d.get("confidence"), d.get("entity_id"), d.get("source"), json.dumps(d["bbox"]) if d.get("bbox") else None))
 
 
+def update_frame_text(conn, frame_id: str, description: str, caption: str | None) -> None:
+    """Replace a frame's description, keeping the full-text index in step (it has no update trigger)."""
+    row = conn.execute("SELECT rowid, description, caption FROM frames WHERE frame_id=?", (frame_id,)).fetchone()
+    if not row:
+        return
+    conn.execute("INSERT INTO frames_fts(frames_fts, rowid, description, caption) VALUES ('delete', ?, ?, ?)",
+                 (row[0], row[1], row[2]))
+    conn.execute("UPDATE frames SET description=?, caption=? WHERE frame_id=?", (description, caption, frame_id))
+    conn.execute("INSERT INTO frames_fts(rowid, description, caption) VALUES (?, ?, ?)", (row[0], description, caption))
+
+
 def write_event(conn, e: dict) -> None:
     conn.execute("INSERT OR REPLACE INTO events VALUES (?,?,?,?,?,?,?,?,?)",
                  (e["event_id"], e["run_id"], e["ts"], e["kind"], e.get("entity_id"), e.get("zone"),

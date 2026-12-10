@@ -296,3 +296,74 @@ def test_live_look_without_a_vision_model_says_so(client):
     r = client.post(f"/api/live/{sid}/look", json={"t_s": 0, "image": _jpeg()})
     assert r.status_code == 503 and "Gemini" in r.json()["error"]["message"]
     client.post(f"/api/live/{sid}/finish")
+
+
+def _jpeg_n(n):
+    import base64
+    return "data:image/jpeg;base64," + base64.b64encode(b"\xff\xd8\xff\xe0" + str(n).encode() * 50 + b"\xff\xd9").decode()
+
+
+def _wait_job(client, jid):
+    import time as _t
+    for _ in range(100):
+        s = client.get(f"/api/video/jobs/{jid}").json()
+        if s["status"] in ("done", "error"):
+            return s
+        _t.sleep(0.1)
+    return s
+
+
+def test_uploaded_clip_asks_the_vision_model_only_on_events(client, monkeypatch, tmp_path):
+    """Event-triggered vision on an uploaded clip: first frame, a new object, then the cap; cached on re-run."""
+    from agent import vision
+    monkeypatch.setenv("VISION_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(vision, "available", lambda: True)
+    monkeypatch.setattr(vision, "take_slot", lambda: 0.0)
+    asked = []
+
+    def look(img, ctx=""):
+        asked.append(ctx)
+        return {"scene": "A soldier with a rifle stands in rubble.", "model": "stub",
+                "objects": [{"label": "soldier", "box": None}, {"label": "rifle", "box": None}], "events": []}
+    monkeypatch.setattr(vision, "look", look)
+    frames = []
+    for i in range(25):                                   # one frame a second for 25 s
+        dets = [{"class": "person", "score": 0.9, "bbox": [100, 100, 12, 30]}]
+        if i >= 5:
+            dets.append({"class": "car", "score": 0.8, "bbox": [400, 200, 60, 30], "color": "red"})
+        frames.append({"t_s": i, "image": _jpeg_n(i), "detections": dets})
+    body = {"name": "Event clip", "frames": frames, "vision": True, "vision_max": 3}
+    j = client.post("/api/video/jobs", json=body).json()
+    s = _wait_job(client, j["job_id"])
+    assert s["status"] == "done", s
+    r = s["report"]
+    assert r["vision_calls"] == 3 and r["vision_cached"] == 0 and r["frames"] == 25          # capped at 3
+    assert r["vision_reasons"] == {"first frame": 1, "new object": 1, "10 s since the last look": 1}
+    assert len(asked) == 3                                # never per frame
+    b = client.get(f"/api/runs/{j['run_id']}/bundle").json()
+    assert any(a["rule_id"] == "V_VISION" and "eapon" in a["text"] for a in b["alerts"])   # rifle listed -> weapon alert
+    hits = client.get(f"/api/runs/{j['run_id']}/frames", params={"q": "soldier"}).json()
+    assert hits["total"] == 3                             # the vision model's words enrich those frames, and are searchable
+    assert b["stats"]["clock_known"] is False             # no start time given
+
+    j2 = client.post("/api/video/jobs", json=body).json()     # the same clip again: answers come from the cache
+    r2 = _wait_job(client, j2["job_id"])["report"]
+    assert r2["vision_calls"] == 0 and r2["vision_cached"] == 3 and len(asked) == 3
+
+
+def test_uploaded_clip_stops_looking_when_quotas_are_used_up(client, monkeypatch, tmp_path):
+    from agent import vision
+    monkeypatch.setenv("VISION_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(vision, "available", lambda: True)
+    monkeypatch.setattr(vision, "take_slot", lambda: 0.0)
+    n = []
+
+    def look(img, ctx=""):
+        n.append(1)
+        raise vision.VisionWait(3600, "daily free quota used up")
+    monkeypatch.setattr(vision, "look", look)
+    frames = [{"t_s": i, "image": _jpeg_n(100 + i), "detections": [{"class": "car", "score": 0.8, "bbox": [10 * i, 50, 40, 20]}]}
+              for i in range(15)]
+    j = client.post("/api/video/jobs", json={"name": "Quota clip", "frames": frames}).json()
+    s = _wait_job(client, j["job_id"])
+    assert s["status"] == "done" and len(n) == 1 and "daily free quota" in s["report"]["vision_resting"]

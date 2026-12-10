@@ -464,7 +464,9 @@ class SceneSession:
     # ---------------------------------------------------------------- the vision model's view
     def look(self, t_s: float, result: dict) -> dict:
         """Take in what the vision-language model saw on the keyframe at t_s (see agent/vision.py)."""
-        from agent.vision import EVENT_TYPES
+        from agent.vision import EVENT_TYPES, _weapon_backstop
+        # a rifle listed among the objects is a weapon, even if the model did not report it as an event
+        result = _weapon_backstop({**result, "objects": list(result.get("objects") or []), "events": list(result.get("events") or [])})
         ts = self.start + timedelta(seconds=t_s)
         k = max((i for i, f in enumerate(self.frames_out) if f["t_s"] <= t_s + 0.5), default=None)
         frame_id = self.frames_out[k]["frame_id"] if k is not None else f"{self.run_id}/F0000"
@@ -493,7 +495,7 @@ class SceneSession:
                            desc=e["description"].rstrip("."), conf=round(e["confidence"] * 100))
             if st[0] == "new":
                 st[1].severity = sev
-                st[1].category = "safety" if e["type"] in ("fire", "smoke", "fall", "crash", "medical", "flood", "hazard") else "security"
+                st[1].category = "safety" if e["type"] in ("fire", "explosion", "smoke", "fall", "crash", "medical", "flood", "hazard") else "security"
             changed[st[1].alert_id] = st
             new_events.append(self._event("VISION", ts, frame_id, f"{what[0].upper() + what[1:]}: {e['description']}", data=e))
         if self.conn is not None:

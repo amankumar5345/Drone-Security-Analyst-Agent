@@ -739,3 +739,13 @@ canvas.scene-boxes { position: absolute; inset: 0; width: 100%; height: 100%; po
 .log li.summary { background: color-mix(in srgb, var(--ink) 4%, transparent); }
 .log li.summary .muted { color: var(--ink); font-weight: 600; }
 .run-thumb { width: 112px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 4px; border: 1px solid var(--rule); background: color-mix(in srgb, var(--ink) 6%, transparent); flex: none; }
+.steps-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.steps-list li { display: grid; gap: 2px; padding-left: 26px; position: relative; opacity: .5; }
+.steps-list li::before { content: ""; position: absolute; left: 0; top: 5px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--ink); }
+.steps-list li.on { opacity: 1; }
+.steps-list li.on::before { background: var(--heat-high); border-color: var(--heat-high); }
+.steps-list li.done { opacity: .85; }
+.steps-list li.done::before { background: var(--ink); }
+.bar-track { height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--ink) 10%, transparent); overflow: hidden; }
+.bar-track span { display: block; height: 100%; background: var(--ink); transition: width .4s ease; }
+@media (prefers-reduced-motion: reduce) { .bar-track span { transition: none; } }

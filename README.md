@@ -162,7 +162,8 @@ The house engine runs the same ten steps for every frame (about 0.3 ms per frame
 
 | Path | Steps |
 |---|---|
-| Live video | Console → Live video → file, camera or screen → optional areas → Start → boxes, log, alerts and vision notes as it plays → Stop and save |
+| Video file | Console → Live video → Video file → optional areas → Analyse the video → the whole clip, about a frame a second (up to 180): accurate detection in the browser (960 px with tiles, plus the watch list) → `POST /api/video/jobs` → tracking and footage rules; the vision model only on events (first frame, a new object, an area change, or 10 s; at least 3 s apart; at most 40 per video; cached by image) → a report, and the run in Replay, Alerts and Ask |
+| Camera or screen | Console → Live video → Camera or Screen → optional areas → Start → boxes, log, alerts and vision notes as it plays → Stop and save |
 | Replay | Any footage run → **Recorded analysis** (clip with live-traced boxes, analysed frames, map, log, alerts) or **Live** (the clip analysed again as it plays, kept as a new run only if you ask) |
 | Saved runs | scenario YAML → `build.py` runs the agent → seed DB, run files, metrics → the console replays them instantly |
 | Scenario stream | Replay → Live on the server → `GET /api/stream/{scenario}` → one frame per tick over server-sent events |
@@ -302,6 +303,7 @@ explanations; outputs are cached in `cache/*.jsonl`, so rebuilding costs no API 
 | `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_VISION_MODEL` | Backup provider |
 | `OPENROUTER_API_KEY`, `OPENROUTER_VISION_MODEL` | A free OpenRouter vision model, e.g. `nvidia/nemotron-3.5-super-vl:free`; asked first (`VISION_ORDER`), with Gemini and Groq behind it |
 | `VISION_PER_MINUTE` | Shared cap on vision calls (default 10) |
+| `VISION_MAX_PER_VIDEO`, `VISION_EVERY_S`, `VISION_MIN_GAP_S` | Uploaded video: at most 40 vision looks, one at least every 10 s when nothing changes, never closer than 3 s |
 | `RUN_KEEP_HOURS` | How long analysed footage stays on the server (default 24) |
 | `GEMINI_EMBED_MODEL` | Embeddings for "Describe it" search (otherwise a security vocabulary) |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | High and critical alerts to a phone |

@@ -13,8 +13,8 @@ keywords: start, begin, first steps, quick start, tutorial, new user, tour, wher
 Open the console and press "Take the tour" for a walk through the main views. To analyse your own footage, go to Live video, choose a video file, a camera or a shared screen, and press Start live analysis. To explore without footage, pick a saved run in the Run picker at the top and open Overview, Replay or Alerts. The How it works page explains the architecture with a clickable diagram.
 
 ## How do I analyse a drone video?
-keywords: upload, analyse video, analyze, my video, clip, mp4, file, live video page, start live analysis, drop a video
-Go to Live video, keep "Video file" selected and drop your clip (MP4, MOV or WebM, any length). Optionally draw areas on the first frame, choose the detector (Both is the default) and whether the vision model should look, then press Start live analysis. Boxes appear on every object as the video plays, and the agent's log and alerts appear the moment they happen. Press Stop and save at any time, or let the clip end: the session becomes a run you can replay and ask about. Your video never leaves your browser; only small frames and boxes go to the server.
+keywords: upload, upload a video, upload my video, how to upload, analyse video, analyze, my video, clip, mp4, file, live video page, analyse the video, drop a video, video file
+Go to Live video, keep "Video file" selected and drop your clip (MP4, MOV or WebM; 20 to 60 seconds works best). Optionally draw areas on the first frame and choose the detector, frames per second and vision model, then press Analyse the video. The whole clip is analysed about one frame a second (up to 180 frames): every frame goes through the accurate detectors in your browser, the agent tracks each object and applies the footage rules, and the vision model looks only when something changes. A report then shows frames, detections, objects, alerts and vision looks, and the run opens in Replay, Alerts and Ask. Your video never leaves your browser; only small frames and boxes go to the server.
 
 ## Can it analyse a live drone feed or a camera?
 keywords: live feed, live stream, camera, webcam, rtsp, rtmp, dji, drone controller, real time, screen share, capture card, phone camera
@@ -51,6 +51,10 @@ Edit config/watchlist.yaml (add the name to a group, or make a new group with a 
 ## Can it detect fire and smoke?
 keywords: fire, smoke, flames, burning, fire detection, smoke detection, wildfire
 Yes, through the vision model, not the detectors. Tested on 90 fire photos, the watch-list detector found no fire at any score (fire has no fixed shape), so fire and smoke are left to the vision model, which looks at a keyframe every few seconds and reports fire, smoke and floods with a confidence. Events it is at least 60% sure of raise an alert (fire is critical); the rest are logged. The vision model needs a free Gemini or Groq key on the server.
+
+## When does the vision model look at an uploaded video?
+keywords: vision looks, event triggered, how often vision, vision calls, cap, 40 looks, cache, new object, vision quota per video
+For a video file, the vision model is not called on every frame. It looks at the first frame, then when a new object appears or an object moves to another area, or after 10 seconds with neither, never closer than 3 seconds apart, and at most 40 times per video (you can choose 15). Answers are cached by image, so analysing the same clip again costs nothing. Frames it does not see keep a description built from the detections, and the report says how many looks were made and why.
 
 ## What is the vision model?
 keywords: vision model, gemini vision, vlm, vision language model, describe scene, dashed boxes, sees anything, keyframe, scene description

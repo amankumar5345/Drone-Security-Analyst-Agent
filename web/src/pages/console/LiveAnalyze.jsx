@@ -15,13 +15,14 @@ import { runEngine } from "../../lib/liveEngine";
 import { boxesAt } from "../../lib/liveTrace";
 import { saveVideo } from "../../lib/videoStore";
 import AreaEditor from "../../components/AreaEditor";
+import UploadAnalyze from "./UploadAnalyze";
 import { Sev } from "../../components/ui";
 
 const COLOR = { person: "#ec5528", vehicle: "#e2b93b", animal: "#4fb286", object: "#6aa7e8" };
 const mmss = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, "0")}`;
 const nowHHMM = () => new Date().toTimeString().slice(0, 5);
 const SOURCES = [
-  ["file", "Video file", "A clip from your drone, phone or CCTV"],
+  ["file", "Video file", "The whole clip analysed, about a frame a second, with the vision model on events"],
   ["camera", "Camera", "A webcam, phone camera or capture card"],
   ["screen", "Screen or window", "Share the drone app’s live view or a stream playing in a tab"],
 ];
@@ -271,6 +272,20 @@ export default function LiveAnalyze({ clip = null, defaults = null, embedded = f
   const alerts = Object.values(feed.alerts).sort((a, b) => b.at - a.at);
   const counts = Object.entries(now.counts).sort((a, b) => b[1] - a[1]);
 
+  const picker = (
+    <div className="source-pick" role="radiogroup" aria-label="What to analyse">
+      {SOURCES.map(([k, t, d]) => (
+        <button key={k} role="radio" aria-checked={source === k} className={source === k ? "on" : ""} onClick={() => setSource(k)}>
+          <b>{t}</b><span className="small muted">{d}</span>
+        </button>
+      ))}
+    </div>
+  );
+  // a video file is analysed as a whole (UploadAnalyze); camera and screen are analysed as they play
+  if (!embedded && source === "file") {
+    return <div><div style={{ marginBottom: 14 }}>{picker}</div><UploadAnalyze /></div>;
+  }
+
   return (
     <div>
       {phase === "setup" && (
@@ -280,13 +295,7 @@ export default function LiveAnalyze({ clip = null, defaults = null, embedded = f
               ? "Play this clip again with the agent analysing it live: boxes on every object, the vision model looking every few seconds, and the log and alerts appearing as they happen. The areas and start time from the saved run are filled in; change them if you like."
               : "The original clip isn’t stored in this browser. Choose the same file to watch it analysed live."}</p>
           )}
-          {!embedded && <div className="source-pick" role="radiogroup" aria-label="What to analyse">
-            {SOURCES.map(([k, t, d]) => (
-              <button key={k} role="radio" aria-checked={source === k} className={source === k ? "on" : ""} onClick={() => setSource(k)}>
-                <b>{t}</b><span className="small muted">{d}</span>
-              </button>
-            ))}
-          </div>}
+          {!embedded && picker}
           {source === "file" && embedded && clip ? null : source === "file" ? (
             <label className="drop" onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f) setFile(f); }}>

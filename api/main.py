@@ -707,6 +707,7 @@ class UploadFrame(BaseModel):
     image: str = Field(max_length=MAX_IMAGE_BYTES * 2)      # base64 JPEG (data URL prefix allowed)
     detections: list[dict] = Field(default_factory=list, max_length=300)   # busy drone footage holds 100+ objects
     camera: dict | None = None      # how the view moved since the previous frame, estimated in the browser
+    quality: dict | None = None     # brightness and contrast, for the poor-visibility rule
 
 
 class SceneArea(BaseModel):
@@ -717,22 +718,27 @@ class SceneArea(BaseModel):
 
 class VideoJobBody(BaseModel):
     name: str = Field("Uploaded video", max_length=120)
-    detector: str = Field("coco-ssd", pattern="^(coco-ssd|yolo-coco|yolo-visdrone)$")
+    detector: str = Field("yolo-visdrone", pattern="^(coco-ssd|yolo-coco|yolo-visdrone)$")
     zone: str = "driveway"                  # kept for old clients; real footage gets its own areas instead
-    start: str | None = Field(None, pattern=r"^\d{1,2}:\d{2}$")
+    start: str | None = Field(None, pattern=r"^\d{1,2}:\d{2}$")   # none: recording time not known
     interval_s: float = Field(1.0, ge=0.2, le=30)
     areas: list[SceneArea] = Field(default_factory=list, max_length=12)
+    vision: bool = True                     # let the vision model look on events (new object, area change, every 10 s)
+    vision_max: int = Field(40, ge=0, le=100)   # at most this many looks for this video
     frames: list[UploadFrame] = Field(min_length=1, max_length=MAX_FRAMES)
 
 
 def _gc_jobs() -> None:
+    """Forget old job records. A finished run stays (its files are cleaned up after RUN_KEEP_HOURS by
+    _gc_runs); a failed job leaves nothing worth keeping."""
     now = time.time()
     for jid, j in list(JOBS.items()):
         if now - j["created"] > JOB_TTL_S or (len(JOBS) > JOB_MAX and j["status"] in ("done", "error")):
-            with LOCK:
-                index.delete_run(DB, j["run_id"])
-                DB.commit()
-            shutil.rmtree(MEDIA / jid, ignore_errors=True)
+            if j["status"] == "error":
+                with LOCK:
+                    index.delete_run(DB, j["run_id"])
+                    DB.commit()
+                shutil.rmtree(MEDIA / jid, ignore_errors=True)
             JOBS.pop(jid, None)
 
 
@@ -748,7 +754,8 @@ def _run_job(jid: str) -> None:
         for a in bundle["alerts"]:
             notify.alert(a, f"video: {job['title']}")
         job.update(status="done", stage="done", summary=bundle["one_sentence"], alerts=len(bundle["alerts"]),
-                   entities=len(bundle["entities"]), captions=bundle["stats"].get("captions", 0))
+                   entities=len(bundle["entities"]), captions=bundle["stats"].get("captions", 0),
+                   alert_list=[{"text": a["text"], "severity": a["severity"], "rule_id": a["rule_id"]} for a in bundle["alerts"]][:20])
         job.pop("frames", None)
     except Exception as e:  # noqa: BLE001
         log.exception("video job %s failed", jid)
@@ -782,15 +789,16 @@ def create_video_job(request: Request, body: VideoJobBody):
             err("bad_image", f"Frame {i + 1} must be a JPEG under {MAX_IMAGE_BYTES // 1000} KB", 422)
         name = f"frame_{i + 1:04d}.jpg"
         (folder / name).write_bytes(jpeg)
-        frames.append({"t_s": f.t_s, "file": name, "camera": f.camera,
+        frames.append({"t_s": f.t_s, "file": name, "camera": f.camera, "quality": f.quality,
                        "detections": [{**d, "source": body.detector} for d in f.detections]})
     JOBS[jid] = {"id": jid, "run_id": f"vid-{jid}", "status": "queued", "stage": "queued", "done": 0,
                  "total": len(frames), "created": time.time(), "zone": body.zone, "title": body.name.strip() or "Uploaded video", "detector": body.detector,
                  "start_dt": video_agent.parse_start(body.start), "frames": frames,
-                 "interval_s": body.interval_s, "areas": [a.model_dump() for a in body.areas]}
+                 "interval_s": body.interval_s, "areas": [a.model_dump() for a in body.areas],
+                 "clock_known": bool(body.start), "vision": body.vision, "vision_max": body.vision_max, "looks": 0}
     VIDEO_WORKER.submit(_run_job, jid)
-    llm = get_chain().available and any(p.name == "gemini" for p in get_chain().providers)
-    return {"job_id": jid, "run_id": f"vid-{jid}", "frames": len(frames), "captions": llm}
+    from agent import vision
+    return {"job_id": jid, "run_id": f"vid-{jid}", "frames": len(frames), "vision": body.vision and vision.available()}
 
 
 @app.get("/api/video/jobs/{jid}")

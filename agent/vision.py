@@ -26,7 +26,8 @@ from agent.providers import Provider, _loads
 
 EVENT_TYPES = {
     # type: (severity, plain name)
-    "fire": ("CRITICAL", "fire"), "smoke": ("HIGH", "smoke"), "weapon": ("HIGH", "a weapon"),
+    "fire": ("CRITICAL", "fire"), "explosion": ("CRITICAL", "an explosion"), "smoke": ("HIGH", "smoke"),
+    "weapon": ("HIGH", "a weapon"),
     "fight": ("HIGH", "a fight"), "fall": ("HIGH", "a person who has fallen"), "crash": ("HIGH", "a crash"),
     "medical": ("HIGH", "a medical emergency"), "flood": ("HIGH", "flooding"),
     "climbing": ("MEDIUM", "someone climbing a wall or fence"), "trespass": ("MEDIUM", "trespassing"),
@@ -42,8 +43,13 @@ PROMPT = """You are the camera analyst of a security drone. Look at the frame an
              "confidence": <0..1>, "box": [ymin, xmin, ymax, xmax]}]}
 Boxes use 0-1000 coordinates of the image. List up to 15 notable objects of ANY kind (people,
 vehicles, animals, tools, bags, fire, debris, structures that matter). Report an event only if you can
-actually see it in this frame; ordinary traffic and people walking are not events. Use "events": []
-when nothing is wrong. Never guess identities, faces or number plates."""
+actually see it in this frame; ordinary traffic and people walking are not events. A person holding a
+gun, rifle or knife IS a "weapon" event. Use "events": [] when nothing is wrong. Describe only what is
+visible; do not guess intent. Never guess identities, faces or number plates."""
+
+# object labels that mean a weapon is in view, even if the model did not report it as an event
+WEAPON_WORDS = ("gun", "rifle", "pistol", "handgun", "firearm", "shotgun", "machine gun", "knife", "machete", "weapon",
+                "sword", "axe")
 
 log = logging.getLogger("vigil.vision")
 _lock = threading.Lock()
@@ -167,6 +173,19 @@ def _box(b) -> list[float] | None:
     return [x0 / 1000, y0 / 1000, (x1 - x0) / 1000, (y1 - y0) / 1000]      # x, y, w, h as fractions
 
 
+def _weapon_backstop(out: dict) -> dict:
+    """A model that lists "rifle" among the objects but no weapon event: add the event (70% sure)."""
+    if any(e["type"] == "weapon" for e in out["events"]):
+        return out
+    for o in out["objects"]:
+        lab = o["label"].lower()
+        if any(w in lab for w in WEAPON_WORDS) and not any(x in lab for x in ("toy", "water gun", "nail gun", "glue gun")):
+            out["events"].append({"type": "weapon", "description": f"A {o['label']} is visible.", "confidence": 0.7,
+                                  "box": o.get("box")})
+            break
+    return out
+
+
 def clean(raw: dict) -> dict:
     """Keep only what fits the contract; boxes become fractions [x, y, w, h]."""
     out = {"scene": str(raw.get("scene") or "")[:240], "objects": [], "events": []}
@@ -185,7 +204,7 @@ def clean(raw: dict) -> dict:
             conf = 0.5
         out["events"].append({"type": typ, "description": str(e.get("description") or EVENT_TYPES[typ][1])[:200],
                               "confidence": round(conf, 2), "box": _box(e.get("box"))})
-    return out
+    return _weapon_backstop(out)
 
 
 def look(image_data_url: str, context: str = "") -> dict:
