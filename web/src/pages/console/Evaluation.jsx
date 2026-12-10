@@ -84,6 +84,7 @@ export default function Evaluation() {
       </div>
 
       <ThreeWay metrics={metrics} />
+      <Detector />
       <VisDrone />
       <Iterations history={metrics.history || []} />
       <Scale />
@@ -286,6 +287,60 @@ python scripts/build.py`}</pre>
         </>
       )}
       {(t || det) && <p className="small muted" style={{ marginTop: 10 }}>Data: {d.credit}. Used for evaluation; see the dataset’s terms before publishing frames.</p>}
+    </section>
+  );
+}
+
+function Detector() {
+  const [d, setD] = useState(undefined);
+  useEffect(() => { fetch("/data/detector.json").then((r) => (r.ok ? r.json() : null)).then(setD).catch(() => setD(null)); }, []);
+  if (!d?.baseline) return null;
+  const b = d.baseline.rows, f = d.finetuned?.rows, tr = d.training;
+  const groups = [["all", "All objects"], ["person", "People"], ["vehicle", "Vehicles"], ["all/small", "Small (under 32 px)"], ["all/medium", "Medium"], ["all/large", "Large"]];
+  const Row = ({ label, base, tuned }) => (
+    <div style={{ marginBottom: 12 }}>
+      <p className="small" style={{ margin: "0 0 4px", fontWeight: 600 }}>{label}</p>
+      {[["Standard YOLOv8n (COCO)", base, "worst"], ["Fine-tuned on VisDrone", tuned, "best"]].map(([l, v, c]) => v != null && (
+        <div className="barrow" key={l} style={{ padding: "2px 0", gridTemplateColumns: "190px minmax(0,1fr) 56px" }}>
+          <span className="small muted">{l}</span>
+          <div className="track2"><motion.div className={`fill ${c}`} initial={{ width: 0 }} whileInView={{ width: `${Math.max(1, v * 100)}%` }} viewport={{ once: true }} transition={{ duration: 0.8 }} /></div>
+          <span className="num" style={{ fontSize: 17, textAlign: "right" }}>{Math.round(v * 100)}%</span>
+        </div>
+      ))}
+    </div>
+  );
+  return (
+    <section className="sheet" style={{ marginTop: 44 }}>
+      <h2 className="d-3" style={{ margin: "0 0 6px" }}>Teaching the detector to see from a drone</h2>
+      <p className="muted" style={{ margin: "0 0 18px", maxWidth: "78ch" }}>
+        Standard detectors are trained on photos taken at eye level. From a drone, people and cars are a few pixels wide.
+        YOLOv8n was fine-tuned on VisDrone-DET and compared with the standard model on the same {d.baseline.images} validation
+        images it never trained on (IoU 0.5, people and vehicles).</p>
+      <div className="split" style={{ alignItems: "start", gap: 48 }}>
+        <div>
+          <h3 className="d-4" style={{ margin: "0 0 10px" }}>Recall: share of real objects found</h3>
+          {groups.map(([k, l]) => <Row key={k} label={l} base={b[k]?.recall} tuned={f?.[k]?.recall} />)}
+        </div>
+        <div>
+          <h3 className="d-4" style={{ margin: "0 0 10px" }}>Precision: share of detections that were right</h3>
+          {groups.slice(0, 3).map(([k, l]) => <Row key={k} label={l} base={b[k]?.precision} tuned={f?.[k]?.precision} />)}
+          {tr && (
+            <table className="table" style={{ marginTop: 14 }}>
+              <tbody>
+                <tr><td className="muted">Training data</td><td>{tr.train_images.toLocaleString()} VisDrone-DET images (random sample of 6,471)</td></tr>
+                <tr><td className="muted">Schedule</td><td>{tr.epochs} epochs at {tr.imgsz} px, from the COCO weights</td></tr>
+                <tr><td className="muted">Hardware</td><td>{tr.device === "cpu" ? `2 CPU cores, no GPU, ${tr.hours} hours` : `GPU, ${tr.hours} hours`}</td></tr>
+                <tr><td className="muted">In the app</td><td>Exported to ONNX and run in the browser for uploaded videos</td></tr>
+              </tbody>
+            </table>
+          )}
+          {!f && <p className="muted">Fine-tuning is running; its numbers appear here when it finishes.</p>}
+        </div>
+      </div>
+      <p className="small muted" style={{ marginTop: 10 }}>
+        A short CPU fine-tune on part of the data, so this is a floor, not a ceiling: the same script on a free GPU with all 6,471 images and more
+        epochs should do better. Size buckets show recall only, because a false detection has no ground-truth size.
+        Data: VisDrone (Zhu et al., AISKYEYE). Model: Ultralytics YOLOv8n (AGPL-3.0).</p>
     </section>
   );
 }

@@ -13,7 +13,7 @@ export function loadDetector(onStatus) {
       await tf.ready();
       const coco = await import("@tensorflow-models/coco-ssd");
       const model = await coco.load({ base: "mobilenet_v2", modelUrl: "/models/coco-ssd/model.json" });
-      return { model, backend: tf.getBackend() };
+      return { model, backend: tf.getBackend() === "webgl" ? "webgl" : "cpu" };
     })().catch((e) => { detectorPromise = null; throw e; });
   }
   return detectorPromise;
@@ -100,4 +100,4 @@ export function markMotion(prev, dets, width) {
   });
 }
 
-export const VEHICLES = new Set(["car", "truck", "bus", "motorcycle", "bicycle"]);
+export const VEHICLES = new Set(["car", "truck", "bus", "van", "motorcycle", "bicycle", "tricycle"]);

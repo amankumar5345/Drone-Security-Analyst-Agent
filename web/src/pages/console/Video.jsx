@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { api, cacheRun, isUploadRun, mediaUrl, useData, useRun } from "../../lib/data";
 import { grabFrame, loadDetector, markMotion, openVideo, planTimes, vehicleColour, VEHICLES } from "../../lib/videoAnalyze";
+import { detectYolo, loadYolo } from "../../lib/yoloDetector";
 import { sevColor } from "../../lib/format";
 import { DetChips, Empty, FrameImage, Sev } from "../../components/ui";
 
@@ -91,7 +92,7 @@ function Results({ runId }) {
         <div>
           <p className="label" style={{ margin: "0 0 6px" }}>In one sentence</p>
           <p className="summary-line">{run.one_sentence}</p>
-          <p className="small muted">{run.frames.length} frames analysed. {run.stats.captions ? `${run.stats.captions} key frames described by the vision model.` : "Descriptions come from the detector; add a free Gemini key on the server for richer captions."}</p>
+          <p className="small muted">{run.frames.length} frames analysed with {run.stats.detector === "yolo-visdrone" ? "the drone-trained YOLOv8n" : "COCO-SSD"}. {run.stats.captions ? `${run.stats.captions} key frames described by the vision model.` : "Descriptions come from the detector; add a free Gemini key on the server for richer captions."}</p>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 12 }}>
             <Link className="btn" to={`/console/replay${q}`}>Replay on the plan</Link>
             <Link className="btn ghost" to={`/console/ask${q}`}>Ask about this video</Link>
@@ -132,7 +133,10 @@ export default function Video() {
   const [params, setParams] = useSearchParams();
   const resultRun = isUploadRun(params.get("run")) ? params.get("run") : null;
   const [file, setFile] = useState(null);
-  const [opts, setOpts] = useState({ zone: "driveway", start: nowHHMM(), interval: 2, max: 60, name: "" });
+  const [opts, setOpts] = useState({ zone: "driveway", start: nowHHMM(), interval: 2, max: 60, name: "", detector: "yolo-visdrone" });
+  const [yoloReady, setYoloReady] = useState(null);
+  useEffect(() => { fetch("/models/yolo-visdrone/meta.json").then((r) => setYoloReady(r.ok)).catch(() => setYoloReady(false)); }, []);
+  useEffect(() => { if (yoloReady === false) setOpts((o) => ({ ...o, detector: "coco-ssd" })); }, [yoloReady]);
   const [stage, setStage] = useState(null);
   const [detail, setDetail] = useState({});
   const [thumbs, setThumbs] = useState([]);
@@ -157,15 +161,18 @@ export default function Video() {
       opened = await openVideo(file);
       const times = planTimes(opened.duration, opts.interval, opts.max);
       setDetail({ read: `${Math.round(opened.duration)} s of video, ${times.length} frames at one every ${opts.interval} s` });
-      const detectorP = loadDetector((m) => setDetail((d) => ({ ...d, detect: m })));
+      const useYolo = opts.detector === "yolo-visdrone";
+      const status = (m) => setDetail((d) => ({ ...d, detect: m }));
+      const detectorP = useYolo ? loadYolo(status) : loadDetector(status);
       const frames = [];
       let prev = null;
       for (let k = 0; k < times.length; k++) {
         if (cancel.current) return;
         const canvas = await grabFrame(opened.video, times[k]);
         if (k === 0) setStage("detect");
-        const { model, backend } = await detectorP;
-        const raw = await model.detect(canvas, 20, 0.45);
+        const loaded = await detectorP;
+        const backend = loaded.backend;
+        const raw = useYolo ? await detectYolo(loaded, canvas) : await loaded.model.detect(canvas, 20, 0.45);
         let dets = raw.map((d) => ({ class: d.class, score: Math.round(d.score * 100) / 100, bbox: d.bbox.map((v) => Math.round(v)),
           color: VEHICLES.has(d.class) ? vehicleColour(canvas, d.bbox) : undefined }));
         dets = markMotion(prev, dets, canvas.width);
@@ -173,11 +180,12 @@ export default function Video() {
         const image = canvas.toDataURL("image/jpeg", 0.72);
         frames.push({ t_s: times[k], image, detections: dets });
         setThumbs((t) => [...t, { image, dets }]);
-        setDetail((d) => ({ ...d, detect: `Frame ${k + 1} of ${times.length}, running on ${backend === "webgl" ? "your graphics card" : "your processor"}` }));
+        setDetail((d) => ({ ...d, detect: `Frame ${k + 1} of ${times.length}: ${dets.length} objects, ${useYolo ? "drone-trained YOLOv8n" : "COCO-SSD"} on ${backend === "webgl" ? "your graphics card" : "your processor"}` }));
       }
       setStage("server");
       const job = await api("/api/video/jobs", { method: "POST", timeout: 90000,
-        body: { name: opts.name || file.name.replace(/\.[^.]+$/, "") || "Uploaded video", zone: opts.zone, start: opts.start, frames } });
+        body: { name: opts.name || file.name.replace(/\.[^.]+$/, "") || "Uploaded video", zone: opts.zone, start: opts.start, frames,
+          detector: opts.detector } });
       setDetail((d) => ({ ...d, server: `${job.frames} frames received`, captioning: job.captions ? undefined : "Skipped: no vision model key on the server" }));
       for (;;) {
         if (cancel.current) return;
@@ -236,6 +244,12 @@ export default function Video() {
             <label className="field"><span>Take a frame every</span>
               <select className="select" value={opts.interval} onChange={(e) => setOpts({ ...opts, interval: Number(e.target.value) })}>
                 {[1, 2, 3, 5, 10].map((v) => <option key={v} value={v}>{v} second{v > 1 ? "s" : ""}</option>)}
+              </select>
+            </label>
+            <label className="field"><span>Detector</span>
+              <select className="select" value={opts.detector} onChange={(e) => setOpts({ ...opts, detector: e.target.value })}>
+                <option value="yolo-visdrone" disabled={!yoloReady}>Drone-trained YOLOv8n (VisDrone){yoloReady === false ? ", not available" : ""}</option>
+                <option value="coco-ssd">COCO-SSD (general purpose)</option>
               </select>
             </label>
             <label className="field"><span>Name (optional)</span>

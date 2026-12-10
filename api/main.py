@@ -290,6 +290,7 @@ class UploadFrame(BaseModel):
 
 class VideoJobBody(BaseModel):
     name: str = Field("Uploaded video", max_length=120)
+    detector: str = Field("coco-ssd", pattern="^(coco-ssd|yolo-visdrone)$")
     zone: str = "driveway"
     start: str | None = Field(None, pattern=r"^\d{1,2}:\d{2}$")
     frames: list[UploadFrame] = Field(min_length=1, max_length=MAX_FRAMES)
@@ -350,9 +351,9 @@ def create_video_job(request: Request, body: VideoJobBody):
             err("bad_image", f"Frame {i + 1} must be a JPEG under {MAX_IMAGE_BYTES // 1000} KB", 422)
         name = f"frame_{i + 1:04d}.jpg"
         (folder / name).write_bytes(jpeg)
-        frames.append({"t_s": f.t_s, "file": name, "detections": f.detections})
+        frames.append({"t_s": f.t_s, "file": name, "detections": [{**d, "source": body.detector} for d in f.detections]})
     JOBS[jid] = {"id": jid, "run_id": f"vid-{jid}", "status": "queued", "stage": "queued", "done": 0,
-                 "total": len(frames), "created": time.time(), "zone": body.zone, "title": body.name.strip() or "Uploaded video",
+                 "total": len(frames), "created": time.time(), "zone": body.zone, "title": body.name.strip() or "Uploaded video", "detector": body.detector,
                  "start_dt": video_agent.parse_start(body.start), "frames": frames}
     VIDEO_WORKER.submit(_run_job, jid)
     llm = get_chain().available and any(p.name == "gemini" for p in get_chain().providers)

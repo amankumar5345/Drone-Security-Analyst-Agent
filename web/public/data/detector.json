@@ -1,0 +1,108 @@
+{
+ "baseline": {
+  "model": "yolov8n.pt",
+  "classes": "coco",
+  "images": 548,
+  "imgsz": 640,
+  "conf": 0.25,
+  "seconds": 42.6,
+  "rows": {
+   "all": {
+    "tp": 6346,
+    "fp": 1215,
+    "fn": 32413,
+    "precision": 0.839,
+    "recall": 0.164,
+    "f1": 0.274
+   },
+   "all/large": {
+    "tp": 833,
+    "fp": 0,
+    "fn": 235,
+    "precision": 1.0,
+    "recall": 0.78,
+    "f1": 0.876
+   },
+   "all/medium": {
+    "tp": 4273,
+    "fp": 0,
+    "fn": 6832,
+    "precision": 1.0,
+    "recall": 0.385,
+    "f1": 0.556
+   },
+   "all/small": {
+    "tp": 1240,
+    "fp": 0,
+    "fn": 25346,
+    "precision": 1.0,
+    "recall": 0.047,
+    "f1": 0.089
+   },
+   "person": {
+    "tp": 1022,
+    "fp": 254,
+    "fn": 12947,
+    "precision": 0.801,
+    "recall": 0.073,
+    "f1": 0.134
+   },
+   "person/large": {
+    "tp": 28,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0
+   },
+   "person/medium": {
+    "tp": 528,
+    "fp": 0,
+    "fn": 1036,
+    "precision": 1.0,
+    "recall": 0.338,
+    "f1": 0.505
+   },
+   "person/small": {
+    "tp": 466,
+    "fp": 0,
+    "fn": 11911,
+    "precision": 1.0,
+    "recall": 0.038,
+    "f1": 0.073
+   },
+   "vehicle": {
+    "tp": 5324,
+    "fp": 961,
+    "fn": 19466,
+    "precision": 0.847,
+    "recall": 0.215,
+    "f1": 0.343
+   },
+   "vehicle/large": {
+    "tp": 805,
+    "fp": 0,
+    "fn": 235,
+    "precision": 1.0,
+    "recall": 0.774,
+    "f1": 0.873
+   },
+   "vehicle/medium": {
+    "tp": 3745,
+    "fp": 0,
+    "fn": 5796,
+    "precision": 1.0,
+    "recall": 0.393,
+    "f1": 0.564
+   },
+   "vehicle/small": {
+    "tp": 774,
+    "fp": 0,
+    "fn": 13435,
+    "precision": 1.0,
+    "recall": 0.054,
+    "f1": 0.103
+   }
+  }
+ }
+}

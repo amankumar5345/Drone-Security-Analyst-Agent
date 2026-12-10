@@ -1,0 +1,16 @@
+{
+ "imgsz": 640,
+ "names": [
+  "pedestrian",
+  "people",
+  "bicycle",
+  "car",
+  "van",
+  "truck",
+  "tricycle",
+  "awning-tricycle",
+  "bus",
+  "motor"
+ ],
+ "source": "interim.pt"
+}

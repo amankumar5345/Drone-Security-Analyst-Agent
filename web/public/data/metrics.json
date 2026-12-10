@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-10 10:26",
+ "generated_at": "2026-12-10 12:10",
  "modes": {
   "agent": {
    "precision": 1.0,
@@ -39,7 +39,7 @@
     "alerts_total": 5,
     "footage_hours": 9.72
    },
-   "p50_ms_per_frame": 0.21
+   "p50_ms_per_frame": 0.2
   },
   "baseline": {
    "precision": 0.4,
@@ -79,7 +79,7 @@
     "alerts_total": 6,
     "footage_hours": 9.72
    },
-   "p50_ms_per_frame": 0.15
+   "p50_ms_per_frame": 0.14
   },
   "agent_no_fuzzy": {
    "precision": 1.0,

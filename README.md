@@ -56,6 +56,20 @@ git add web/public/data scenarios && git commit -m "VisDrone results" && git pus
 - The dataset page states no licence; frames are research data. Check its terms before publishing
   thumbnails, and credit VisDrone (Zhu et al., AISKYEYE).
 
+## Drone-trained detector (VisDrone fine-tune)
+Standard detectors miss most objects seen from a drone. `scripts/train_visdrone.py` fine-tunes YOLOv8n on
+VisDrone-DET (mirrored by Ultralytics on GitHub), evaluates it against the standard model on the same
+validation images, and exports it to ONNX. The upload page runs it in the browser with ONNX Runtime Web.
+```bash
+python scripts/train_visdrone.py prepare --zips data/zips --out data/VisDrone-yolo [--train-limit 2000]
+python scripts/train_visdrone.py eval  --model yolov8n.pt --classes coco --data data/VisDrone-yolo
+python scripts/train_visdrone.py train --data data/VisDrone-yolo --epochs 10 --device cpu      # or --device 0 on a GPU
+python scripts/train_visdrone.py eval  --model runs/vigil-visdrone/weights/best.pt --classes visdrone --data data/VisDrone-yolo
+python scripts/train_visdrone.py export --model runs/vigil-visdrone/weights/best.pt
+```
+For a stronger model, run `notebooks/train_visdrone_gpu.ipynb` on a free Kaggle or Colab GPU (full data,
+50 epochs) and commit the three files it produces. Results appear on the Evaluation page.
+
 ## Upload any video (in the deployed app)
 Console → Real video → drop a clip, choose the zone the camera watches and the clock time.
 - **In the browser:** frames are sampled (one every 1–10 s, up to 60), COCO-SSD detects people,

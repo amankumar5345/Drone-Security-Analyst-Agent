@@ -50,8 +50,12 @@ def run_summary(prop_name: str, entities: list[dict], alerts: list[dict], start:
     hazards = [e for e in entities if e["obj_class"] in ("fire", "smoke")]
     parts = []
     if vehicles:
-        v_desc = ", ".join(f"{e['label']}{' ×' + str(e['visit_count']) + ' visits' if e['visit_count'] > 1 else ''}"
-                           for e in vehicles[:3])
+        if len(vehicles) <= 3:
+            v_desc = ", ".join(f"{e['label']}{' ×' + str(e['visit_count']) + ' visits' if e['visit_count'] > 1 else ''}"
+                               for e in vehicles)
+        else:   # many vehicles (real footage): group by description
+            groups = Counter(e["label"].lower() for e in vehicles).most_common(3)
+            v_desc = ", ".join(f"{n} {lbl}{'s' if n > 1 else ''}" for lbl, n in groups) + (", and others" if len(groups) < len(set(e["label"] for e in vehicles)) else "")
         parts.append(f"{_plural(len(vehicles), 'vehicle')} ({v_desc})")
     if people:
         parts.append(_plural(len(people), "person") if len(people) == 1 else f"{len(people)} people")

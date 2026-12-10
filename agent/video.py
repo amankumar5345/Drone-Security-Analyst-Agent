@@ -25,7 +25,10 @@ log = logging.getLogger("vigil.video")
 
 # COCO class -> (obj_class, subtype). Accessories become person attributes.
 COCO_MAP = {"person": ("person", None), "car": ("vehicle", "car"), "truck": ("vehicle", "truck"),
-            "bus": ("vehicle", "van"), "motorcycle": ("vehicle", "motorbike"), "bicycle": ("vehicle", "bicycle"),
+            "bus": ("vehicle", "bus"), "motorcycle": ("vehicle", "motorbike"), "bicycle": ("vehicle", "bicycle"),
+            # VisDrone classes (from the drone-trained detector)
+            "pedestrian": ("person", None), "people": ("person", None), "van": ("vehicle", "van"),
+            "tricycle": ("vehicle", "tricycle"), "awning-tricycle": ("vehicle", "tricycle"), "motor": ("vehicle", "motorbike"),
             "dog": ("animal", "dog"), "cat": ("animal", "cat"), "cow": ("animal", "cow"), "horse": ("animal", "horse"),
             "bird": ("animal", "bird"), "suitcase": ("package", None),
             "backpack": (None, "backpack"), "handbag": (None, "bag"), "umbrella": (None, "umbrella")}
@@ -34,6 +37,7 @@ CAPTION_PROMPT = ("You are a security drone camera. In ONE sentence (max 25 word
 
 
 def map_coco(raw: list[dict], zone: str, min_score: float = 0.5) -> list[Detection]:
+    # boxes from the drone-trained detector carry source "yolo-visdrone" and a lower useful threshold
     """Browser detections {class, score, bbox, color?} -> Detections."""
     dets, extras = [], []
     for r in raw:
@@ -44,7 +48,7 @@ def map_coco(raw: list[dict], zone: str, min_score: float = 0.5) -> list[Detecti
         if cls is None:
             extras.append(sub)
             continue
-        d = Detection(obj_class=cls, subtype=sub, zone=zone, confidence=round(score, 2), source="coco-ssd",
+        d = Detection(obj_class=cls, subtype=sub, zone=zone, confidence=round(score, 2), source=r.get("source", "coco-ssd"),
                       bbox=[round(float(v)) for v in (r.get("bbox") or [])][:4] or None)
         if cls == "vehicle" and r.get("color"):
             d.color = r["color"]
@@ -88,8 +92,13 @@ def describe(dets: list[Detection]) -> str:
     for d in dets:
         label = " ".join(x for x in (d.color, d.make, d.subtype or d.obj_class) if x)
         groups[label] = groups.get(label, 0) + 1
-    parts = [f"{n} {lbl}{'s' if n > 1 and not lbl.endswith('s') else ''}" if n > 1 else f"{'An' if lbl[0] in 'aeiou' else 'A'} {lbl}"
-             for lbl, n in groups.items()]
+    parts = []
+    for lbl, n in sorted(groups.items(), key=lambda kv: -kv[1]):
+        if n == 1:
+            parts.append(f"{'an' if lbl[0] in 'aeiou' else 'a'} {lbl}")
+        else:
+            plural = lbl[:-6] + "people" if lbl.endswith("person") else lbl + ("es" if lbl.endswith("bus") else "s")
+            parts.append(f"{n} {plural}")
     txt = ", ".join(parts[:-1]) + (" and " if len(parts) > 1 else "") + parts[-1]
     return txt[0].upper() + txt[1:] + " in view"
 
@@ -175,7 +184,7 @@ def _run_agent(job, conn, media_dir, progress, frames, captions, zone, z, run_id
     battery = 88.0
     for i, f in enumerate(frames):
         ts = start + timedelta(seconds=float(f["t_s"]))
-        dets = map_coco(f.get("detections", []), zone)
+        dets = map_coco(f.get("detections", []), zone, min_score=0.3 if job.get("detector") == "yolo-visdrone" else 0.5)
         cap = captions.get(i)
         dets = fuse(dets, cap, zone)
         battery -= 0.02
@@ -191,7 +200,7 @@ def _run_agent(job, conn, media_dir, progress, frames, captions, zone, z, run_id
         "scenario": {"id": run_id, "title": job["title"], "blurb": job.get("blurb"), "start": session.first_ts},
         "frames": [], "events": session.event_log, "alerts": [a.model_dump() for a in session.alerts.alerts],
         "entities": result["entities"], "one_sentence": result["one_sentence"], "paragraph": result["paragraph"],
-        "stats": {**result["stats"], "captions": len(captions), "uploaded": True},
+        "stats": {**result["stats"], "captions": len(captions), "uploaded": True, "detector": job.get("detector", "coco-ssd")},
     }
     from agent import index
     bundle["frames"] = _frames_for_bundle(conn, run_id)

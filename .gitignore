@@ -8,3 +8,5 @@ data/video/*.mp4
 *.sqlite-wal
 *.sqlite-shm
 data/VisDrone*/
+web/public/ort/
+runs/
