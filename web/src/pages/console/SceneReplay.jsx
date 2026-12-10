@@ -85,7 +85,7 @@ function TracedVideo({ src, playing, speed, seekTo, onTime, onEnded, trace }) {
         const avg = times.reduce((a, b) => a + b, 0) / times.length;
         setRate(1000 / avg);
         // stay ahead by more than one detection, so every frame on screen has a pass after it too
-        lag.current = Math.min(3, Math.max(1.0, (avg / 1000) * speed * 2.2));
+        lag.current = Math.min(6, Math.max(1.0, (avg / 1000) * speed * 2.2));
         await new Promise((r) => setTimeout(r, 0));
       }
     })();
@@ -108,7 +108,7 @@ function TracedVideo({ src, playing, speed, seekTo, onTime, onEnded, trace }) {
         if (trace) {
           const m = s.currentTime;
           g.lineWidth = 2;
-          for (const tr of trailsAt(passes.current, m)) {
+          for (const tr of trailsAt(passes.current, m, 2 * Math.max(1, s.playbackRate))) {
             g.strokeStyle = COLOR[tr.cls]; g.globalAlpha = 0.7;
             g.beginPath();
             tr.pts.forEach(([, x, y, sz], i) => {
@@ -120,7 +120,7 @@ function TracedVideo({ src, playing, speed, seekTo, onTime, onEnded, trace }) {
             g.stroke();
           }
           g.globalAlpha = 1;
-          const boxes = boxesAt(passes.current, m);
+          const boxes = boxesAt(passes.current, m, 0.45 + 0.45 * s.playbackRate);
           g.lineWidth = boxes.length > 20 ? 1.3 : 2;
           for (const b of boxes) {
             g.strokeStyle = COLOR[b.cls];
@@ -181,7 +181,7 @@ export default function SceneReplay({ run }) {
   const [seekTo, setSeekTo] = useState(() => (start ? { t: start } : null));
   const [push, toasts] = useToasts();
   const prevT = useRef(0);
-  const speed = [0.5, 1, 2].includes(prefs.speed) ? prefs.speed : 1;
+  const speed = [0.5, 1, 2, 4].includes(prefs.speed) ? prefs.speed : 1;
 
   useEffect(() => {
     let url = null, alive = true;
@@ -263,7 +263,7 @@ export default function SceneReplay({ run }) {
               {playing ? <><IconPause size={16} /> Pause</> : <><IconPlay size={16} /> {t >= duration - 0.05 ? "Play again" : "Play"}</>}
             </button>
             <div className="speed" role="group" aria-label="Speed">
-              {[0.5, 1, 2].map((s) => <button key={s} className={speed === s ? "on" : ""} onClick={() => setPref("speed", s)}>{s}x</button>)}
+              {[0.5, 1, 2, 4].map((s) => <button key={s} className={speed === s ? "on" : ""} onClick={() => setPref("speed", s)}>{s}x</button>)}
             </div>
             {clip && (
               <label className="small" style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
