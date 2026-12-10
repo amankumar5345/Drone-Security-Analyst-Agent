@@ -20,6 +20,7 @@ def client(tmp_path_factory):
     for k in ("GEMINI_API_KEY", "GROQ_API_KEY"):
         os.environ[k] = ""
     os.environ["STREAM_RATE_LIMIT"] = "100/minute"
+    os.environ["UPLOAD_RATE_LIMIT"] = "100/minute"
     from fastapi.testclient import TestClient
 
     from api.main import app
@@ -104,7 +105,7 @@ def test_uploaded_video_becomes_a_searchable_run(client):
     b = client.get(f"/api/runs/{job['run_id']}/bundle").json()
     assert len(b["frames"]) == 8 and b["frames"][0]["image_url"].startswith("/media/")
     rules = {a["rule_id"] for a in b["alerts"]}
-    assert "SEC_RESTRICTED" in rules                      # person in the backyard at 01:30
+    assert "V_AFTER_HOURS" in rules                       # a person moving through the scene at 01:30
     people = [e for e in b["entities"] if e["obj_class"] == "person"]
     assert len(people) == 1                               # one person tracked across all frames
     q = client.get(f"/api/runs/{job['run_id']}/frames", params={"object": "red car"}).json()
@@ -142,11 +143,12 @@ def test_saved_upload_imports_as_a_scenario(client, tmp_path):
         f["image_data"] = _jpeg()
     (tmp_path / "scenarios").mkdir()
     out = import_bundle(b, root=tmp_path)
-    from agent.pipeline import load_scenario, run_scenario
+    from agent.pipeline import load_scenario
+    from agent.scene import run_video_scenario
     sc = load_scenario(out)
-    r = run_scenario(sc)
-    assert sc["split"] == "video" and len(r["frames"]) == 3
-    assert any(e["label"] == "Red car" for e in r["entities"])
+    r = run_video_scenario(sc)
+    assert sc["split"] == "video" and len(r["frames"]) == 3 and r["scene"]
+    assert any(e["label"].startswith("Red car") for e in r["entities"])
 
 
 def test_live_stream_pushes_each_frame_then_a_summary(client):
@@ -222,3 +224,26 @@ def test_busy_drone_frames_are_accepted(client):
     r = client.post("/api/video/jobs", json={"name": "Junction", "zone": "main_gate", "start": "16:00", "detector": "yolo-visdrone",
                                              "frames": [{"t_s": 0, "image": _jpeg(), "detections": dets}]})
     assert r.status_code == 200, r.text
+
+
+def test_upload_builds_its_own_scene(client):
+    import time as _t
+    frames = []
+    for i in range(25):
+        dets = [{"class": "person", "score": 0.8, "bbox": [40, 40, 8, 18]},                       # stands in the gate area
+                {"class": "car", "score": 0.8, "bbox": [100 + 10 * i, 200, 24, 12], "color": "red"}]   # drives across
+        frames.append({"t_s": i, "image": _jpeg(), "detections": dets, "camera": {"m": [1, 0, 0, 0, 1, 0]} if i else None})
+    body = {"name": "Gate cam", "start": "14:00", "interval_s": 1, "frames": frames,
+            "areas": [{"name": "Gate", "kind": "restricted", "rect": [0, 0, 0.3, 0.5]}]}
+    job = client.post("/api/video/jobs", json=body).json()
+    for _ in range(80):
+        if client.get(f"/api/video/jobs/{job['job_id']}").json()["status"] == "done":
+            break
+        _t.sleep(0.1)
+    b = client.get(f"/api/runs/{job['run_id']}/bundle").json()
+    assert b["scene"]["areas"][0]["name"] == "Gate"
+    rules = {a["rule_id"] for a in b["alerts"]}
+    assert {"V_RESTRICTED", "V_LOITER"} <= rules and "SEC_LOITER" not in rules     # video rules, not the house's
+    assert any("Gate" in e["log_text"] for e in b["events"])
+    bad = client.post("/api/video/jobs", json={**body, "areas": [{"name": "X", "kind": "watch", "rect": [0, 0, 2, 1]}]})
+    assert bad.status_code == 422

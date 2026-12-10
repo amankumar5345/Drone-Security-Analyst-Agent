@@ -6,6 +6,8 @@ import { hhmm, sevColor, zoneLabel } from "../../lib/format";
 import PropertyPlan from "../../components/PropertyPlan";
 import { Drawer, Empty, ErrorNote, FrameDetail, Sev, Skeleton } from "../../components/ui";
 import { AlertFeedback } from "../../components/Feedback";
+import SceneMap, { eventTime } from "../../components/SceneMap";
+import { mmss } from "./SceneReplay";
 
 const STATUS = { OPEN: "Open", ESCALATED: "Escalated", ACK: "Acknowledged", RESOLVED: "Resolved" };
 
@@ -13,6 +15,8 @@ export default function Alerts() {
   const { index, health } = useData();
   const [runId] = useSelectedRun();
   const { run, error } = useRun(runId);
+  // footage is described in video time (m:ss), scenarios by the clock
+  const when = (ts) => (run?.scene ? `${mmss(eventTime(run, ts))} into the video` : hhmm(ts));
   const [params, setParams] = useSearchParams();
   const [filter, setFilter] = useState("all");
   const [statusOverride, setStatusOverride] = useState({});
@@ -68,7 +72,7 @@ export default function Alerts() {
                 <span>
                   <span className="t">{a.text}</span>
                   <span className="small muted" style={{ display: "flex", gap: 12, marginTop: 4, flexWrap: "wrap" }}>
-                    <Sev s={a.severity} /><span>{STATUS[a.status]}</span><span>{hhmm(a.first_ts)}</span>
+                    <Sev s={a.severity} /><span>{STATUS[a.status]}</span><span>{when(a.first_ts)}</span>
                   </span>
                 </span>
               </button>
@@ -83,7 +87,7 @@ export default function Alerts() {
                 <div className="panel-pad">
                   <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
                     <Sev s={sel.severity} />
-                    <span className="small muted">{STATUS[sel.status]}. First at {hhmm(sel.first_ts)}{sel.count > 1 ? `, seen ${sel.count} times until ${hhmm(sel.last_ts)}` : ""}.</span>
+                    <span className="small muted">{STATUS[sel.status]}. First at {when(sel.first_ts)}{sel.count > 1 ? `, seen ${sel.count} times until ${when(sel.last_ts)}` : ""}.</span>
                   </div>
                   <h2 className="d-3" style={{ margin: "12px 0 18px" }}>{sel.text}</h2>
                   <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 22 }} className="alert-detail">
@@ -103,12 +107,19 @@ export default function Alerts() {
                         Rule {sel.rule_id}. Explanation written by {sel.enriched_by === "llm" ? "the LLM analyst" : "the fact template (no LLM needed)"}.
                       </p>
                     </div>
+                    {run.scene ? (
+                      <div style={{ alignSelf: "start" }}>
+                        <SceneMap run={run} t={eventTime(run, sel.last_ts)} focusZone={sel.zone} focusEntity={sel.entity_id} compact />
+                        <p className="small muted" style={{ margin: 0, padding: "6px 2px" }}>{sel.zone ? zoneLabel(index, sel.zone) : "The scene"}, on the map built from the video</p>
+                      </div>
+                    ) : (
                     <div className="plan-wrap" style={{ alignSelf: "start" }}>
                       <PropertyPlan zones={index.property.zones} dock={index.property.dock} droneZone={sel.zone || undefined}
                         heatByZone={sel.zone ? { [sel.zone]: sel.severity } : {}} focusZone={sel.zone} showLabels={false} compact
                         commands={sel.response ? [{ ...sel.response, severity: sel.severity }] : []} />
                       <p className="small muted" style={{ margin: 0, padding: "6px 10px" }}>{sel.zone ? zoneLabel(index, sel.zone) : "Drone"}</p>
                     </div>
+                    )}
                   </div>
                   <hr className="rule" style={{ margin: "20px 0 14px" }} />
                   <p className="label" style={{ margin: "0 0 8px" }}>Evidence frames</p>
@@ -118,7 +129,7 @@ export default function Alerts() {
                       return f ? (
                         <button key={id} className="chip" style={{ justifyContent: "flex-start", borderRadius: 4, whiteSpace: "normal", textAlign: "left", padding: "7px 10px" }}
                           onClick={() => setFrame(f)}>
-                          <strong style={{ fontWeight: 600 }}>{hhmm(f.ts)}</strong> {f.description}
+                          <strong style={{ fontWeight: 600 }}>{when(f.ts)}</strong> {f.description}
                         </button>
                       ) : null;
                     })}

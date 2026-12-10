@@ -70,8 +70,13 @@ export default function ConsoleLayout() {
         ))}
         <NavLink to="/how" className="nav"><IconFlow /> How it works</NavLink>
         <div className="rail-foot">
+          {run?.scene ? (<>
+            <p style={{ margin: "0 0 4px", fontWeight: 600, color: "var(--ink)" }}>Real footage</p>
+            <p style={{ margin: 0 }}>Map, areas, logs and alerts built from this video alone.</p>
+          </>) : (<>
           <p style={{ margin: "0 0 4px", fontWeight: 600, color: "var(--ink)" }}>{index?.property?.name || "Loading"}</p>
           <p style={{ margin: 0 }}>{night ? "Night watch. After-hours rules are active." : "Day watch. Deliveries and the gardener are expected."}</p>
+          </>)}
         </div>
       </aside>
 

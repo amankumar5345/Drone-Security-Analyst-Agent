@@ -629,3 +629,60 @@ button.chip:hover { transform: translateY(-1px); }
 @media (max-width: 720px) { .flow { grid-template-columns: 1fr; } }
 .arch-hint { display: none; margin: 10px 0 0; }
 @media (max-width: 900px) { .arch-hint { display: block; } }
+
+/* area editor (uploads) */
+.area-editor { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(260px, 1fr); gap: 20px; align-items: start; }
+.area-canvas { position: relative; border-radius: 4px; overflow: hidden; cursor: crosshair; touch-action: none; user-select: none; background: var(--paper-3); }
+.area-canvas img { display: block; width: 100%; pointer-events: none; }
+.area-box { position: absolute; border: 2px solid var(--c, var(--ink)); background: color-mix(in srgb, var(--c, var(--ink)) 16%, transparent); border-radius: 2px; }
+.area-box b { position: absolute; left: 0; top: 0; font-size: 11px; padding: 1px 5px; background: var(--c); color: #18252a; white-space: nowrap; font-weight: 600; }
+.area-box.drawing { --c: var(--ink); border-style: dashed; }
+.area-list { display: grid; gap: 8px; }
+.area-row { display: grid; grid-template-columns: 10px minmax(0, 1fr) 130px auto; gap: 8px; align-items: center; }
+.area-row .swatch { width: 10px; height: 26px; border-radius: 2px; }
+@media (max-width: 760px) { .area-editor { grid-template-columns: 1fr; } }
+
+/* map built from an uploaded video */
+.scene-map { border: 1px solid var(--line); border-radius: var(--r-m); overflow: hidden; background: var(--paper-2); }
+.scene-map svg { display: block; width: 100%; height: auto; max-height: 560px; }
+.scene-map.compact svg { max-height: 300px; }
+.scene-map .bg { fill: var(--paper-3); }
+.scene-map .veil { fill: var(--paper); opacity: 0.12; pointer-events: none; }
+.scene-map .area rect { fill: color-mix(in srgb, var(--c) 14%, transparent); stroke: var(--c); }
+.scene-map .area text { fill: #fff; font-weight: 700; paint-order: stroke; stroke: rgba(0,0,0,.55); stroke-width: 3px; font-family: var(--text); }
+.scene-map .focus-zone { fill: rgba(236, 85, 40, 0.12); stroke: var(--heat-high); stroke-dasharray: 8 5; }
+.scene-map .trk polyline { fill: none; stroke: var(--c); opacity: 0.75; }
+.scene-map .trk circle { fill: var(--c); stroke: #18252a; }
+.scene-map .trk.hot polyline { opacity: 1; }
+.scene-map .alert-ring { fill: none; stroke: var(--c); }
+.scene-map .drone-path { fill: none; stroke: #fff; opacity: 0.9; }
+.scene-map .drone rect { fill: none; stroke: #fff; filter: drop-shadow(0 0 2px rgba(0,0,0,.8)); }
+.scene-map .drone line { stroke: #18252a; stroke-width: 3; }
+.scene-map .drone circle { fill: #fff; stroke: #18252a; stroke-width: 2; }
+.scene-map .seek { fill: transparent; cursor: pointer; }
+.scene-map .seek:hover { fill: rgba(255,255,255,.08); }
+.scene-map .plan-legend { padding: 8px 12px; }
+
+/* replay of real footage */
+.scene-replay { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.scene-media { position: relative; background: #0b1316; border-radius: var(--r-m); overflow: hidden; }
+.scene-media video, .scene-media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; display: block; }
+.scene-boxes { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.scene-boxes rect { fill: none; }
+.scene-boxes .person rect { stroke: var(--heat-high); }
+.scene-boxes .vehicle rect { stroke: var(--heat-low); }
+.scene-boxes text { font-size: 10px; font-family: var(--text); font-weight: 600; fill: #fff; paint-order: stroke; stroke: rgba(0,0,0,.7); stroke-width: 2.5px; }
+.scene-clock { position: absolute; right: 10px; bottom: 8px; font-variant-numeric: tabular-nums; font-size: 13px; color: #fff; background: rgba(0,0,0,.5); padding: 2px 8px; border-radius: 3px; }
+.scene-timeline { position: relative; height: 34px; margin-top: 6px; border-bottom: 1px solid var(--line-strong); cursor: pointer; touch-action: none; }
+.scene-timeline .tick { position: absolute; bottom: 0; width: 1px; height: 8px; background: var(--line-strong); }
+.scene-timeline .atick { position: absolute; bottom: 0; width: 3px; height: 24px; border-radius: 1px; transform: translateX(-1px); }
+.scene-timeline .head { position: absolute; bottom: -4px; width: 2px; height: 34px; background: var(--ink); transform: translateX(-1px); }
+.scene-timeline:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.scene-below { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 24px; margin-top: 28px; }
+@media (max-width: 980px) { .scene-replay, .scene-below { grid-template-columns: 1fr; } }
+.scene-facts dl { display: grid; grid-template-columns: 74px 1fr; gap: 4px 12px; margin: 0; font-size: 14px; }
+.scene-facts dt { color: var(--muted); }
+.scene-facts dd { margin: 0; }
+.scene-map .plan-legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.scene-map { position: relative; }
+.scene-map .seg-tag { position: absolute; left: 10px; top: 8px; z-index: 2; font-size: 12px; padding: 2px 8px; border-radius: 3px; background: rgba(0,0,0,.55); color: #fff; }

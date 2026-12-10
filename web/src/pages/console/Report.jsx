@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useData, useRun, useSelectedRun } from "../../lib/data";
 import { KIND_TEXT, hhmm, sevColor, sevName, zoneLabel } from "../../lib/format";
+import SceneMap from "../../components/SceneMap";
 import PropertyPlan from "../../components/PropertyPlan";
 import { finalState } from "../../lib/replay";
 import { ErrorNote, FrameImage, Skeleton } from "../../components/ui";
@@ -35,8 +36,9 @@ export default function Report() {
         <h2 className="d-4">Summary</h2>
         <p style={{ fontSize: 17, maxWidth: "75ch" }}>{run.one_sentence}</p>
         <div className="report-grid">
+          {run.scene ? <SceneMap run={run} compact /> : (
           <div className="plan-wrap"><PropertyPlan zones={index.property.zones} dock={index.property.dock} droneZone={st.droneZone}
-            trail={st.trail} heatByZone={st.heatByZone} showLabels /></div>
+            trail={st.trail} heatByZone={st.heatByZone} showLabels /></div>)}
           <table className="table">
             <tbody>
               <tr><td className="muted">Alerts</td><td>{run.alerts.length}</td></tr>

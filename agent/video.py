@@ -151,9 +151,6 @@ def pick_keyframes(frames: list[dict], limit: int) -> set[int]:
 
 def analyze(job: dict, conn, media_dir: Path, progress, lock=None) -> dict:
     """Run one uploaded video through captioning + the agent. `progress(stage, done, total)` reports status."""
-    prop = load_property()
-    zone = job["zone"] if job["zone"] in prop.zones else "driveway"
-    z = prop.zones[zone]
     frames = job["frames"]
     run_id = job["run_id"]
     start = job["start_dt"]
@@ -176,7 +173,37 @@ def analyze(job: dict, conn, media_dir: Path, progress, lock=None) -> dict:
     progress("analysing", 0, len(frames))
     from contextlib import nullcontext
     with lock or nullcontext():
-        return _run_agent(job, conn, media_dir, progress, frames, captions, zone, z, run_id, start)
+        return _run_scene(job, conn, media_dir, progress, frames, captions, run_id, start)
+
+
+def _run_scene(job, conn, media_dir, progress, frames, captions, run_id, start) -> dict:
+    """Real footage: the agent builds its own map, areas, logs and alerts from the video (agent/scene.py)."""
+    from PIL import Image
+
+    from agent.scene import SceneSession
+    try:
+        with Image.open(media_dir / frames[0]["file"]) as im:
+            w, h = im.size
+    except OSError:
+        w, h = 512, 288                    # the browser sends 512 px wide frames
+    import statistics
+    gaps = [b["t_s"] - a["t_s"] for a, b in zip(frames, frames[1:]) if b["t_s"] > a["t_s"]]
+    interval = max(job.get("interval_s", 1.0), statistics.median(gaps) if gaps else 0)   # trust the frame times
+    s = SceneSession(run_id, job["title"], w, h, start, conn=conn, areas=job.get("areas"),
+                     interval_s=interval, detector=job.get("detector", "coco-ssd"))
+    for i, f in enumerate(frames):
+        s.process(i, float(f["t_s"]), [dict(d) for d in f.get("detections", [])], f.get("camera"),
+                  f"/media/{job['id']}/{f['file']}", captions.get(i))
+        if i % 5 == 0:
+            progress("analysing", i + 1, len(frames))
+    bundle = s.finish()
+    bundle["scenario"]["blurb"] = job.get("blurb")
+    bundle["stats"]["captions"] = len(captions)
+    from agent import index
+    bundle["summaries"] = index.get_summaries(conn, run_id)
+    conn.commit()
+    (media_dir / "run.json").write_text(json.dumps(bundle, default=str))
+    return bundle
 
 
 def _run_agent(job, conn, media_dir, progress, frames, captions, zone, z, run_id, start) -> dict:

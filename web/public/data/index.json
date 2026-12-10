@@ -309,15 +309,15 @@
   {
    "id": "40_visdrone_gateway",
    "title": "Real footage: the gateway car park",
-   "blurb": "Real drone footage (VisDrone validation sequence 0000291, never used in training), seen by the drone-trained YOLOv8n. Vehicle colours estimated from pixels.",
+   "blurb": "Real drone footage (VisDrone validation sequence 0000291, never used in training), seen by the drone-trained YOLOv8n. The map, areas, logs and alerts are built from the footage alone; the two areas were drawn on the first frame, as you would after an upload.",
    "start": "2026-12-10T16:10:00+05:30",
    "end": "2026-12-10T16:13:28+05:30",
    "frames": 21,
-   "alerts": 0,
-   "entities": 394,
-   "top_severity": null,
+   "alerts": 2,
+   "entities": 499,
+   "top_severity": "MEDIUM",
    "split": "video",
-   "one_sentence": "Between 16:10 and 16:13 Vigil watched Hillcrest Residence and tracked 295 vehicles (75 black cars, 55 grey cars, 48 white cars, and others) and 99 people; nothing needed an alert.",
+   "one_sentence": "In 3:28 of footage the drone covered 4 separate views and the agent tracked 386 vehicles and 113 people; it raised 2 alerts, the most serious medium: \u201cSilver car #4 stopped in no-parking area 'Zebra crossing' for 32 s, 0:40\u201d.",
    "thumb": "/data/visdrone/40_visdrone_gateway/frame_0001.jpg"
   }
  ],
@@ -445,6 +445,6 @@
    "dwell_min": null
   }
  ],
- "generated_at": "2026-12-10 17:14",
+ "generated_at": "2026-12-10 19:58",
  "llm_enabled": false
 }

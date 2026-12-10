@@ -5,9 +5,12 @@ export const sevName = { LOW: "Low", MEDIUM: "Medium", HIGH: "High", CRITICAL: "
 export const hhmm = (ts) => (ts ? ts.slice(11, 16) : "");
 export const minutesOf = (ts) => { const d = new Date(ts); return d.getTime() / 60000; };
 
+// areas of the real-footage run on screen (agent/scene.py), so every page can name them
+let sceneZones = {};
+export function registerSceneZones(zones) { sceneZones = zones || {}; }
 export function zoneLabel(index, zone) {
   if (!zone) return "Unknown area";
-  return index?.property?.zones?.[zone]?.label || zone.replace(/_/g, " ");
+  return sceneZones[zone]?.label || index?.property?.zones?.[zone]?.label || zone.replace(/_/g, " ");
 }
 
 // After-hours share decides whether a run is shown on the night ground.

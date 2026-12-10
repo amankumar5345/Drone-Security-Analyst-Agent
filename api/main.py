@@ -420,7 +420,7 @@ JOBS: dict[str, dict] = {}
 JOB_TTL_S = 2 * 60 * 60
 JOB_MAX = 20
 VIDEO_WORKER = ThreadPoolExecutor(max_workers=1)
-MAX_FRAMES = 120
+MAX_FRAMES = 180                       # three minutes at one frame a second
 MAX_IMAGE_BYTES = 220_000
 
 
@@ -428,13 +428,22 @@ class UploadFrame(BaseModel):
     t_s: float = Field(ge=0, le=3600)
     image: str = Field(max_length=MAX_IMAGE_BYTES * 2)      # base64 JPEG (data URL prefix allowed)
     detections: list[dict] = Field(default_factory=list, max_length=300)   # busy drone footage holds 100+ objects
+    camera: dict | None = None      # how the view moved since the previous frame, estimated in the browser
+
+
+class SceneArea(BaseModel):
+    name: str = Field("Area", max_length=40)
+    kind: str = Field("watch", pattern="^(restricted|no_parking|watch)$")
+    rect: list[float] = Field(min_length=4, max_length=4)       # x, y, w, h as fractions of the first frame
 
 
 class VideoJobBody(BaseModel):
     name: str = Field("Uploaded video", max_length=120)
     detector: str = Field("coco-ssd", pattern="^(coco-ssd|yolo-visdrone)$")
-    zone: str = "driveway"
+    zone: str = "driveway"                  # kept for old clients; real footage gets its own areas instead
     start: str | None = Field(None, pattern=r"^\d{1,2}:\d{2}$")
+    interval_s: float = Field(1.0, ge=0.2, le=30)
+    areas: list[SceneArea] = Field(default_factory=list, max_length=12)
     frames: list[UploadFrame] = Field(min_length=1, max_length=MAX_FRAMES)
 
 
@@ -470,14 +479,15 @@ def _run_job(jid: str) -> None:
 
 
 @app.post("/api/video/jobs")
-@limiter.limit("4/minute")
+@limiter.limit(env("UPLOAD_RATE_LIMIT", "4/minute"))
 def create_video_job(request: Request, body: VideoJobBody):
     _gc_jobs()
     if sum(1 for j in JOBS.values() if j["status"] in ("queued", "running")) >= 3:
         err("busy", "Three videos are already being analysed. Try again in a minute.", 503)
-    prop = load_property()
-    if body.zone not in prop.zones:
-        err("bad_zone", f"Unknown zone {body.zone}", 422, ", ".join(prop.zones))
+    for a in body.areas:
+        x, y, w, h = a.rect
+        if not (0 <= x <= 1 and 0 <= y <= 1 and 0 < w <= 1 and 0 < h <= 1):
+            err("bad_area", f"Area '{a.name}' must be given as fractions of the frame", 422)
     jid = uuid.uuid4().hex[:10]
     folder = MEDIA / jid
     folder.mkdir(parents=True)
@@ -494,10 +504,12 @@ def create_video_job(request: Request, body: VideoJobBody):
             err("bad_image", f"Frame {i + 1} must be a JPEG under {MAX_IMAGE_BYTES // 1000} KB", 422)
         name = f"frame_{i + 1:04d}.jpg"
         (folder / name).write_bytes(jpeg)
-        frames.append({"t_s": f.t_s, "file": name, "detections": [{**d, "source": body.detector} for d in f.detections]})
+        frames.append({"t_s": f.t_s, "file": name, "camera": f.camera,
+                       "detections": [{**d, "source": body.detector} for d in f.detections]})
     JOBS[jid] = {"id": jid, "run_id": f"vid-{jid}", "status": "queued", "stage": "queued", "done": 0,
                  "total": len(frames), "created": time.time(), "zone": body.zone, "title": body.name.strip() or "Uploaded video", "detector": body.detector,
-                 "start_dt": video_agent.parse_start(body.start), "frames": frames}
+                 "start_dt": video_agent.parse_start(body.start), "frames": frames,
+                 "interval_s": body.interval_s, "areas": [a.model_dump() for a in body.areas]}
     VIDEO_WORKER.submit(_run_job, jid)
     llm = get_chain().available and any(p.name == "gemini" for p in get_chain().providers)
     return {"job_id": jid, "run_id": f"vid-{jid}", "frames": len(frames), "captions": llm}

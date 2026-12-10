@@ -2,8 +2,25 @@ id: 40_visdrone_gateway
 split: video
 title: 'Real footage: the gateway car park'
 blurb: Real drone footage (VisDrone validation sequence 0000291, never used in training),
-  seen by the drone-trained YOLOv8n. Vehicle colours estimated from pixels.
+  seen by the drone-trained YOLOv8n. The map, areas, logs and alerts are built from
+  the footage alone; the two areas were drawn on the first frame, as you would after
+  an upload.
 start: '2026-12-10T16:10:00+05:30'
+areas:
+- name: Zebra crossing
+  kind: no_parking
+  rect:
+  - 0.36
+  - 0.86
+  - 0.4
+  - 0.12
+- name: Shop fronts
+  kind: watch
+  rect:
+  - 0.7
+  - 0.76
+  - 0.3
+  - 0.2
 frames:
 - t: '16:10:00'
   description: 10 black cars, 3 grey cars, 2 white cars, 2 silver cars, a grey van,

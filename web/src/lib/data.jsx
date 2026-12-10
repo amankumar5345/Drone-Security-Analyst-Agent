@@ -1,3 +1,4 @@
+import { registerSceneZones } from "./format";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
@@ -79,6 +80,7 @@ export function cacheRun(run) { runCache.set(run.run_id, run); }
 
 export function useRun(runId) {
   const [state, setState] = useState(() => ({ run: runCache.get(runId) || null, error: null }));
+  registerSceneZones(state.run?.scene?.zones);
   useEffect(() => {
     if (!runId) return;
     if (runCache.has(runId)) { setState({ run: runCache.get(runId), error: null }); return; }

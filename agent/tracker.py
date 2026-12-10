@@ -100,8 +100,9 @@ class Observation:
 class Tracker:
     def __init__(self, prop: Property, run_id: str, memory: bool = True,
                  visit_gap_min: float = 5, person_session_min: float = 60, spatial: bool = True,
-                 spatial_gap_s: float = 40, out_of_view_s: float = 60):
+                 spatial_gap_s: float = 40, out_of_view_s: float = 60, reach: float | None = None):
         self.spatial = spatial               # match video detections by position first
+        self.reach = reach                   # max move between frames, in object sizes (None: grows with the gap)
         self.spatial_gap_s = spatial_gap_s   # how long a box can be missed and still be the same object
         self.out_of_view_s = out_of_view_s   # unseen this long in video: it left the camera's view
         self.prop = prop
@@ -225,7 +226,7 @@ class Tracker:
                 ex, ey, ew, eh = ent.last_bbox
                 size = max(w, h, ew, eh, 8)
                 d = ((cx - ex - ew / 2) ** 2 + (cy - ey - eh / 2) ** 2) ** 0.5 / size
-                if d <= min(3.0, 1.0 + 0.6 * dt):
+                if d <= (self.reach if self.reach else min(3.0, 1.0 + 0.6 * dt)):
                     if ent.sig.get("color") and det.color and ent.sig["color"] != det.color:
                         d += 0.35
                     cands.append((d, di, ent))

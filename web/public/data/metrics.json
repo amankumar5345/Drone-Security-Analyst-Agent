@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-10 17:14",
+ "generated_at": "2026-12-10 19:58",
  "modes": {
   "agent": {
    "precision": 1.0,
@@ -39,7 +39,7 @@
     "alerts_total": 5,
     "footage_hours": 9.72
    },
-   "p50_ms_per_frame": 0.38
+   "p50_ms_per_frame": 0.26
   },
   "baseline": {
    "precision": 0.4,
@@ -79,7 +79,7 @@
     "alerts_total": 6,
     "footage_hours": 9.72
    },
-   "p50_ms_per_frame": 0.28
+   "p50_ms_per_frame": 0.16
   },
   "agent_no_fuzzy": {
    "precision": 1.0,
@@ -119,7 +119,7 @@
     "alerts_total": 5,
     "footage_hours": 9.72
    },
-   "p50_ms_per_frame": 0.12
+   "p50_ms_per_frame": 0.08
   },
   "hybrid": {
    "pending": true,
@@ -814,43 +814,11 @@
     "false_alerts": [],
     "missed": []
    }
-  },
-  "40_visdrone_gateway": {
-   "agent": {
-    "tp": 0,
-    "fp": 0,
-    "fn": 0,
-    "alerts": 0,
-    "hours": 0.058,
-    "entity_checks": [],
-    "false_alerts": [],
-    "missed": []
-   },
-   "baseline": {
-    "tp": 0,
-    "fp": 0,
-    "fn": 0,
-    "alerts": 0,
-    "hours": 0.058,
-    "entity_checks": [],
-    "false_alerts": [],
-    "missed": []
-   },
-   "agent_no_fuzzy": {
-    "tp": 0,
-    "fp": 0,
-    "fn": 0,
-    "alerts": 0,
-    "hours": 0.058,
-    "entity_checks": [],
-    "false_alerts": [],
-    "missed": []
-   }
   }
  },
  "llm_enabled": false,
  "llm_calls": 0,
- "build_seconds": 0.58,
+ "build_seconds": 0.25,
  "splits": {
   "01_normal_day": "dev",
   "02_repeat_visitor": "dev",

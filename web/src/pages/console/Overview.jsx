@@ -4,6 +4,8 @@ import { useData, useRun, useSelectedRun } from "../../lib/data";
 import { finalState } from "../../lib/replay";
 import { SEV, hhmm, sevColor } from "../../lib/format";
 import PropertyPlan from "../../components/PropertyPlan";
+import SceneMap from "../../components/SceneMap";
+import { mmss } from "./SceneReplay";
 import { Counter, Empty, ErrorNote, Sev, Skeleton } from "../../components/ui";
 import { useState } from "react";
 
@@ -48,7 +50,8 @@ export function Timeline({ run, at, onSeek }) {
         )}
       </div>
       <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6 }} className="small muted">
-        <span>{hhmm(run.frames[0].ts)}</span><span>{n} frames</span><span>{hhmm(run.expected && run.stats?.end ? run.stats.end : run.frames.at(-1).ts)}</span>
+        {run.scene ? (<><span>0:00</span><span>{n} frames</span><span>{mmss(run.frames.at(-1).t_s || 0)}</span></>) : (<>
+        <span>{hhmm(run.frames[0].ts)}</span><span>{n} frames</span><span>{hhmm(run.expected && run.stats?.end ? run.stats.end : run.frames.at(-1).ts)}</span></>)}
       </div>
     </div>
   );
@@ -77,6 +80,11 @@ export default function Overview() {
     <div className="page">
       <div className="ov">
         <div>
+          {run.scene ? (
+            <div data-tour="plan">
+              <SceneMap run={run} onSeek={() => nav(`/console/replay?run=${runId}`)} />
+            </div>
+          ) : (
           <div className="plan-wrap" data-tour="plan">
             <PropertyPlan zones={zones} dock={index.property.dock} droneZone={st.droneZone} trail={st.trail}
               present={st.present} heatByZone={st.heatByZone}
@@ -88,6 +96,7 @@ export default function Overview() {
               <span>Select a zone to see its frames</span>
             </div>
           </div>
+          )}
           <div style={{ marginTop: 18 }}>
             <Timeline run={run} onSeek={(i) => nav(`/console/replay?run=${runId}&at=${i}`)} />
           </div>
@@ -98,9 +107,20 @@ export default function Overview() {
             <p className="label" style={{ margin: "0 0 8px" }}>In one sentence</p>
             <p className="summary-line">{run.one_sentence}</p>
           </div>
+          {run.scene && (
+            <div className="scene-facts">
+              <p className="label" style={{ margin: "0 0 6px" }}>What the agent worked out from the video</p>
+              <dl>
+                <dt>Camera</dt><dd>{run.scene.view.tilt}</dd>
+                <dt>Drone</dt><dd>{run.scene.view.views > 1 ? `${run.scene.view.views} separate views` : "one continuous view"}
+                  {run.scene.view.height_change > 1.15 ? `; height or zoom changed up to ${run.scene.view.height_change}×` : ""}</dd>
+                <dt>Areas</dt><dd>{run.scene.areas.length ? run.scene.areas.map((a) => a.name).join(", ") : "none drawn; a grid fixed to the ground"}</dd>
+              </dl>
+            </div>
+          )}
           <div className="stats">
             <div><span className="num"><Counter value={run.frames.length} duration={0.8} /></span><span className="small muted">Frames</span></div>
-            <div><span className="num"><Counter value={visitors} duration={0.8} /></span><span className="small muted">Visitors</span></div>
+            <div><span className="num"><Counter value={visitors} duration={0.8} /></span><span className="small muted">{run.scene ? "Objects tracked" : "Visitors"}</span></div>
             <div><span className="num"><Counter value={run.alerts.length} duration={0.8} /></span><span className="small muted">Alerts</span></div>
             <div><span className="num" style={{ color: top ? sevColor(top) : "var(--clear)", fontSize: 30, paddingTop: 6 }}>{top ? top[0] + top.slice(1).toLowerCase() : "Clear"}</span><span className="small muted">Highest</span></div>
           </div>
@@ -138,8 +158,9 @@ export default function Overview() {
 
       <section className="sheet" style={{ marginTop: 36 }}>
         <h2 className="d-3" style={{ margin: "0 0 6px" }}>What the agent wrote down</h2>
-        <p className="muted" style={{ margin: "0 0 16px" }}>Every ten frames the agent condenses its log into a short note. Summaries are built from these notes, not from raw frames, so their cost stays flat on long videos.</p>
-        {windows.length === 0 ? <Empty title="No notes yet">This run was too short for a rolling note.</Empty> : (
+        <p className="muted" style={{ margin: "0 0 16px" }}>{run.scene ? "Written from this video's tracks: what the camera did, what stood out, and why each alert was raised."
+          : "Every ten frames the agent condenses its log into a short note. Summaries are built from these notes, not from raw frames, so their cost stays flat on long videos."}</p>
+        {run.scene ? <p style={{ maxWidth: "90ch", fontSize: 16, lineHeight: 1.55 }}>{run.paragraph}</p> : windows.length === 0 ? <Empty title="No notes yet">This run was too short for a rolling note.</Empty> : (
           <ol style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 10 }}>
             {windows.map((w, i) => <li key={i} style={{ maxWidth: "90ch" }}>{w.text}</li>)}
           </ol>

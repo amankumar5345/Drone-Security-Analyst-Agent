@@ -28,6 +28,7 @@ from agent import index  # noqa: E402
 from agent.config import load_property, load_rules  # noqa: E402
 from agent.evaluate import aggregate, score_run  # noqa: E402
 from agent.perception import regex  # noqa: E402
+from agent.scene import run_video_scenario
 from agent.pipeline import load_scenario, run_scenario  # noqa: E402
 from agent.providers import get_chain  # noqa: E402
 from agent.llm_only import run_llm_only  # noqa: E402
@@ -56,6 +57,15 @@ def main() -> None:
     t0 = time.time()
     scenario_cards = []
     for sc in scenarios:
+        if sc.get("split") == "video":
+            # real footage has no ground truth: the scene engine builds its own map, areas, logs and alerts
+            res = run_video_scenario(sc, conn=conn)
+            if res["frames"]:
+                res["stats"]["p50_ms"] = 0
+            (OUT / "runs" / f"{sc['id']}.json").write_text(json.dumps({**res, "alerts": index.list_alerts(conn, sc["id"]) or res["alerts"],
+                                                                        "summaries": index.get_summaries(conn, sc["id"])}, default=str))
+            scenario_cards.append(_card(sc, res))
+            continue
         gt = sc.get("ground_truth", {})
         for mode in modes:
             if mode == "llm_only":

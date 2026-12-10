@@ -4,6 +4,9 @@ import { AnimatePresence, motion } from "framer-motion";
 import { api, cacheRun, isUploadRun, mediaUrl, useData, useRun } from "../../lib/data";
 import { grabFrame, loadDetector, markMotion, openVideo, planTimes, vehicleColour, VEHICLES } from "../../lib/videoAnalyze";
 import { detectYolo, loadYolo, yoloModes } from "../../lib/yoloDetector";
+import { estimateMotion } from "../../lib/motion";
+import { saveVideo } from "../../lib/videoStore";
+import AreaEditor from "../../components/AreaEditor";
 import { sevColor } from "../../lib/format";
 import { DetChips, Empty, FrameImage, Sev } from "../../components/ui";
 
@@ -134,7 +137,9 @@ export default function Video() {
   const [params, setParams] = useSearchParams();
   const resultRun = isUploadRun(params.get("run")) ? params.get("run") : null;
   const [file, setFile] = useState(null);
-  const [opts, setOpts] = useState({ zone: "driveway", start: nowHHMM(), interval: 2, max: 60, name: "", detector: "yolo-visdrone", detail: "fast" });
+  const [opts, setOpts] = useState({ start: nowHHMM(), interval: 1, max: 180, name: "", detector: "yolo-visdrone", detail: "fast" });
+  const [areas, setAreas] = useState([]);
+  useEffect(() => { setAreas([]); }, [file]);
   const [modes, setModes] = useState(null);
   useEffect(() => { yoloModes().then(setModes); }, []);
   const [yoloReady, setYoloReady] = useState(null);
@@ -168,7 +173,7 @@ export default function Video() {
       const status = (m) => setDetail((d) => ({ ...d, detect: m }));
       const detectorP = useYolo ? loadYolo(status) : loadDetector(status);
       const frames = [];
-      let prev = null;
+      let prev = null, prevFull = null;
       for (let k = 0; k < times.length; k++) {
         if (cancel.current) return;
         const { full, thumb, scale } = await grabFrame(opened.video, times[k]);
@@ -179,17 +184,21 @@ export default function Video() {
         // colour is read on the full frame; boxes are sent in the small copy's pixels
         let dets = raw.map((d) => ({ class: d.class, score: Math.round(d.score * 100) / 100, bbox: d.bbox.map((v) => Math.round(v * scale)),
           color: VEHICLES.has(d.class) ? vehicleColour(full, d.bbox) : undefined }));
-        dets = markMotion(prev, dets, thumb.width);
+        // how the drone's own view moved since the last frame (pan, zoom, or a cut to a new view)
+        const camera = prevFull ? estimateMotion(prevFull, full, thumb.width) : null;
+        prevFull = full;
+        dets = markMotion(camera?.m ? null : prev, dets, thumb.width);
         prev = dets;
         const image = thumb.toDataURL("image/jpeg", 0.72);
-        frames.push({ t_s: times[k], image, detections: dets });
+        frames.push({ t_s: times[k], image, detections: dets, camera });
         setThumbs((t) => [...t, { image, dets }]);
         setDetail((d) => ({ ...d, detect: `Frame ${k + 1} of ${times.length}: ${dets.length} objects, ${useYolo ? "drone-trained YOLOv8n" : "COCO-SSD"} on ${backend === "webgl" ? "your graphics card" : "your processor"}` }));
       }
       setStage("server");
       const job = await api("/api/video/jobs", { method: "POST", timeout: 90000,
-        body: { name: opts.name || file.name.replace(/\.[^.]+$/, "") || "Uploaded video", zone: opts.zone, start: opts.start, frames,
-          detector: opts.detector } });
+        body: { name: opts.name || file.name.replace(/\.[^.]+$/, "") || "Uploaded video", start: opts.start, frames,
+          detector: opts.detector, interval_s: opts.interval, areas } });
+      saveVideo(job.run_id, file);     // kept in this browser so Replay can play the real clip
       setDetail((d) => ({ ...d, server: `${job.frames} frames received`, captioning: job.captions ? undefined : "Skipped: no vision model key on the server" }));
       for (;;) {
         if (cancel.current) return;
@@ -218,8 +227,8 @@ export default function Video() {
       <div className="page-head">
         <div>
           <h1 className="d-2">Real video</h1>
-          <p className="lede">Upload any clip. Your browser finds the people and vehicles; the agent on the server remembers them,
-            applies the rules for the zone and time you choose, and indexes every frame.</p>
+          <p className="lede">Upload any drone, CCTV or phone clip. Your browser finds the people and vehicles and measures how the drone moved;
+            the agent then builds a map of the scene from the footage itself, follows every object, and writes logs and alerts about what happens in this video.</p>
         </div>
       </div>
 
@@ -236,12 +245,8 @@ export default function Video() {
             <span className="d-4">{file ? file.name : "Drop a video here, or choose one"}</span>
             <span className="small muted">{file ? `${(file.size / 1e6).toFixed(1)} MB. The video stays on your device; only small frames are sent.` : "MP4 or WebM, best under three minutes. Aerial, CCTV or phone footage all work."}</span>
           </label>
+          {file && <AreaEditor file={file} areas={areas} setAreas={setAreas} />}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 12 }}>
-            <label className="field"><span>Camera is watching</span>
-              <select className="select" value={opts.zone} onChange={(e) => setOpts({ ...opts, zone: e.target.value })}>
-                {Object.entries(index?.property?.zones || {}).map(([k, v]) => <option key={k} value={k}>{v.label}{v.restricted ? " (restricted at night)" : ""}</option>)}
-              </select>
-            </label>
             <label className="field"><span>Clip starts at</span>
               <input className="input" type="time" value={opts.start} onChange={(e) => setOpts({ ...opts, start: e.target.value })} />
             </label>
@@ -268,7 +273,8 @@ export default function Video() {
               <input className="input" value={opts.name} maxLength={80} placeholder="Driveway, Tuesday night" onChange={(e) => setOpts({ ...opts, name: e.target.value })} />
             </label>
           </div>
-          <p className="small muted" style={{ margin: 0 }}>After-hours rules apply between 22:00 and 05:00. Choose a night time and a restricted zone such as the backyard to see how the agent treats someone there. At most {opts.max} frames are analysed.</p>
+          <p className="small muted" style={{ margin: 0 }}>One frame a second gives smooth replay and reliable tracking; at most {opts.max} frames (three minutes) are analysed.
+            The start time matters only for after-hours alerts (22:00 to 05:00).</p>
           <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
             <button className="btn" disabled={!file}>Analyse video</button>
             {!online && <span className="small muted">{health.state === "waking" ? "The agent server is waking up; this takes about a minute." : "The agent server is not reachable right now."}</span>}

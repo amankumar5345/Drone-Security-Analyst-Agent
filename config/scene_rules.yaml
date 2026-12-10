@@ -1,0 +1,67 @@
+# Rules for real footage (uploaded videos and saved real runs). Scenarios use config/rules.yaml.
+# Positions are measured on the ground, after removing the drone's own movement, and sizes are in
+# body lengths (a person's height, a vehicle's length), so the rules work at any altitude or zoom.
+cooldown_min: 2          # a repeat within 2 minutes updates the same alert
+escalate_after: 15       # sightings (about 15 s at one frame a second) before an open alert escalates
+
+params:
+  loiter_s: 20           # a person staying put this long is loitering
+  loiter_move: 1.5       # "staying put" = moving less than this many body heights
+  run_speed: 2.2         # body heights per second, sustained over two samples = running
+  stopped_s: 20          # a vehicle stopped this long in a no-parking area
+  crowd_min: 6           # people in one area at once...
+  crowd_factor: 2.0      # ...and at least this many times the usual count for that area
+
+rules:
+  - id: V_RESTRICTED
+    category: security
+    severity: HIGH
+    escalate: true
+    obj_class: person
+    text: "{subject} in restricted area '{area}', {t}."
+    why: "{subject} entered '{area}', which you marked as restricted. {night}"
+    recommendation: "Check who it is and whether they are allowed in {zone}."
+  - id: V_LOITER
+    category: security
+    severity: MEDIUM
+    escalate: true
+    obj_class: person
+    text: "{subject} loitering at {area} for {secs} s, {t}."
+    why: "{subject} has stayed within {move} body heights of the same spot for {secs} seconds."
+    recommendation: "Watch {zone} and check whether they are waiting for someone or watching the property."
+  - id: V_NO_PARKING
+    category: security
+    severity: MEDIUM
+    escalate: true
+    obj_class: vehicle
+    text: "{subject} stopped in no-parking area '{area}' for {secs} s, {t}."
+    why: "{subject} has not moved for {secs} seconds inside '{area}', which you marked as no parking."
+    recommendation: "Capture the vehicle clearly and ask the driver to move from {zone}."
+  - id: V_RUNNING
+    category: security
+    severity: LOW
+    obj_class: person
+    text: "{subject} running at {area}, {t}."
+    why: "{subject} moved at about {speed} body heights a second, several times walking pace."
+    recommendation: "Follow where they go from {zone}; running is often harmless but worth a look."
+  - id: V_GATHERING
+    category: security
+    severity: LOW
+    obj_class: person
+    text: "{n} people gathered at {area}, {t}."
+    why: "{n} people are in {area} at once, against a usual {usual} there in this clip."
+    recommendation: "Widen the view over {zone} and watch how the group moves."
+  - id: V_AFTER_HOURS
+    category: security
+    severity: MEDIUM
+    obj_class: person
+    text: "{subject} at {area} after hours, {t}."
+    why: "{subject} is moving through the scene at {clock}, inside the after-hours window ({window})."
+    recommendation: "Confirm whether anyone is expected at {zone} at this time."
+  - id: V_WATCH_AREA
+    category: security
+    severity: LOW
+    obj_class: [person, vehicle]
+    text: "Activity in '{area}': {subject} entered, {t}."
+    why: "You asked to be told when anything enters '{area}'. Later entries add to this alert instead of raising new ones."
+    recommendation: "Review the frames of {zone}."

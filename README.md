@@ -147,7 +147,7 @@ sequenceDiagram
 | Path | Steps |
 |---|---|
 | Saved runs | scenario YAML → `build.py` runs the agent → seed DB, run files, metrics → console replays them instantly |
-| Your video | browser samples frames → YOLOv8n (VisDrone) in WebAssembly → small JPEGs + boxes to `POST /api/video/jobs` → same agent → run kept for two hours |
+| Your video | draw areas on the first frame → browser detects (YOLOv8n, VisDrone) and measures drone motion, one frame a second → `POST /api/video/jobs` → scene engine builds a mosaic map, tracks, video-specific logs and alerts → Replay plays your clip with the boxes (run kept two hours) |
 | Live on the server | Replay → "Live on the server" → `GET /api/stream/{scenario}` → one frame per tick → server-sent event → map, log and alerts update |
 | Questions | Ask → Gemini or Groq picks tools (`search_frames`, `list_alerts`, `search_entities`, `list_unusual`, …) → answer cites frames; no key → rule-based router |
 
@@ -238,16 +238,44 @@ compensates the drone's own movement between frames.
 VisDrone-VID. It produces one file; install it with
 `python scripts/import_detector.py vigil-detector.zip`, then `python scripts/build.py` and push.
 
-## Upload any video (in the deployed app)
-Console → Real video → drop a clip, choose the zone the camera watches and the clock time.
-- **In the browser:** frames are sampled (one every 1–10 s, up to 60), COCO-SSD detects people,
-  vehicles and animals (TensorFlow.js, model hosted in `web/public/models/coco-ssd`, Apache-2.0),
-  vehicle colour is estimated from the pixels and motion from box displacement. The video never
-  leaves the device; only small JPEG frames and detections are sent.
-- **On the server (`agent/video.py`):** with a Gemini key, up to 10 key frames are captioned
-  (paced for the free rate limit) and fused with the detections; then the normal tracker, rules,
-  alerts and index run. The upload becomes a run you can replay, search and ask about.
-  Uploads are kept for two hours on the free instance.
+## Real footage: scene mode (uploads and saved real runs)
+Scenarios describe a known house. Real video does not, so real footage runs through a separate engine,
+`agent/scene.py`, that builds everything from the clip itself. The scenarios are untouched.
+
+Console → Real video → drop a clip, optionally **draw areas on its first frame** (restricted, no parking,
+watch), and choose the clock time (used only for after-hours alerts).
+
+- **In the browser:** one frame a second (up to 180), detected at full resolution by the drone-trained
+  YOLOv8n (or COCO-SSD). The drone's own motion between frames (pan, zoom, or a cut to a new view) is
+  estimated by a coarse-to-fine image-alignment search (`web/src/lib/motion.js`). Only 512 px JPEGs,
+  boxes and motion are sent; your original clip stays in the browser (IndexedDB) for replay.
+- **On the server (`agent/scene.py`):** every frame is placed on one ground plane from the motion, so the
+  frames form a **mosaic map** of the area the drone covered and positions are comparable while it moves.
+  Areas are the ones you drew, otherwise a grid fixed to the ground ("bottom right", "lower left (new
+  ground)"). Objects are tracked by position after removing drone motion. Behaviour is measured in body
+  lengths and seconds, so the rules work at any altitude or zoom:
+
+| Rule (`config/scene_rules.yaml`) | Fires when |
+|---|---|
+| `V_RESTRICTED` | a person is inside an area you marked restricted (critical after hours) |
+| `V_LOITER` | a person stays within 1.5 body heights of one spot for 20 s |
+| `V_NO_PARKING` | a vehicle stays put for 20 s inside a no-parking area |
+| `V_RUNNING` | a person moves at over 2.2 body heights a second for two samples |
+| `V_GATHERING` | 6+ people in an area that is wholly in view, at least twice its usual count (people revealed by panning don't count) |
+| `V_AFTER_HOURS` | people moving through the scene between 22:00 and 05:00 |
+| `V_WATCH_AREA` | anything enters an area you marked watch (one alert per area, counting entries) |
+
+  Logs describe this video in video time ("0:40 Silver car #4 has been stopped at Zebra crossing for 32 s",
+  "The drone panned right", "13 vehicles and 5 people came into view"), and the agent estimates the
+  camera tilt (from how vehicle size changes down the frame), height or zoom changes and separate views.
+- **In the console:** Replay plays your real clip with the agent's boxes gliding between analysed
+  frames (or steps through the frames if the clip isn't on this device), next to the mosaic map with
+  tracks, your areas, alerts, the drone's current view and its path. Overview, Alerts, the frame index
+  and the incident report use the same map and areas. Positions are estimates from image motion, not GPS.
+
+The saved run "Real footage: the gateway car park" is a VisDrone sequence processed the same way, with
+two areas drawn on its first frame. An upload can be saved as a permanent run with
+`scripts/import_upload.py`, which keeps its areas, timing and drone motion.
 
 ## Real video (offline, on your laptop)
 ```bash

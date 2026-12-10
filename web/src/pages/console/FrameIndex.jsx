@@ -113,7 +113,9 @@ export default function FrameIndex() {
   }, [query, runId, health.state, run]); // eslint-disable-line
 
   if (error) return <div className="page"><ErrorNote error={error} /></div>;
-  const zones = index?.property?.zones || {};
+  // real footage has its own areas; list the ones where something was seen
+  const used = run?.scene ? new Set(run.frames.flatMap((f) => f.detections.map((d) => d.zone))) : null;
+  const zones = run?.scene ? Object.fromEntries(Object.entries(run.scene.zones).filter(([k]) => used.has(k))) : index?.property?.zones || {};
   const apply = (f) => { const next = { object: "", zone: "", from: "", to: "", q: "", ...f }; setForm(next); setQuery(next); };
 
   return (

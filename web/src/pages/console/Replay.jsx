@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { api, cacheRun, isUploadRun, useData, useRun, useSelectedRun } from "../../lib/data";
 import { buildReplayIndex, stateAt } from "../../lib/replay";
 import { useLiveStream } from "../../lib/stream";
+import SceneReplay from "./SceneReplay";
 import { KIND_TEXT, SEV, hhmm, sevColor } from "../../lib/format";
 import PropertyPlan from "../../components/PropertyPlan";
 import { Timeline } from "./Overview";
@@ -114,7 +115,15 @@ function LivePanel({ runId, onResult }) {
   );
 }
 
+// real footage gets its own replay (agent/scene.py); scenarios keep the house plan
 export default function Replay() {
+  const [runId] = useSelectedRun();
+  const { run } = useRun(runId);
+  if (run?.scene) return <SceneReplay run={run} />;
+  return <PlanReplay />;
+}
+
+function PlanReplay() {
   const { index, prefs, setPref, health } = useData();
   const [runId] = useSelectedRun();
   const { run: saved, error } = useRun(runId);
