@@ -35,7 +35,7 @@ export default function Visitors() {
         const list = run.entities.filter((e) => group(e) === g);
         if (!list.length) return null;
         return (
-          <section key={g} style={{ marginBottom: 34 }}>
+          <section key={g} data-tour={g === GROUPS[0][0] ? "visitors" : undefined} style={{ marginBottom: 34 }}>
             <h2 className="d-3" style={{ margin: "0 0 6px" }}>{title}</h2>
             <div className="visitor" style={{ cursor: "default", padding: "4px 0", borderBottom: 0 }}>
               <span />

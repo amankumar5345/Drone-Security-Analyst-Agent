@@ -110,7 +110,7 @@ class AgentSession:
             new_events.append(self._event(ev, frame_id))
             for a in self.alerts.on_exit(ev["entity"].entity_id, ts):
                 changed_alerts[a.alert_id] = ("resolved", a)
-        observations, tev = self.tracker.observe(frame_id, ts, dets)
+        observations, tev = self.tracker.observe(frame_id, ts, dets, camera=f.camera)
         for ev in tev:
             new_events.append(self._event(ev, frame_id))
             if ev["kind"] == "EXITED":
@@ -224,7 +224,8 @@ def scenario_frames(sc: dict) -> list[FrameInput]:
             dets = [Detection(**d) for d in fr["detections"]]
         out.append(FrameInput(seq=i + 1, ts=ts.isoformat(), description=fr.get("description"),
                               caption=fr.get("caption"), image_path=fr.get("image"), telemetry=tel_obj,
-                              source=fr.get("source", "text"), detections=dets))
+                              source=fr.get("source", "text"), detections=dets,
+                              camera=fr.get("camera")))
     return out
 
 

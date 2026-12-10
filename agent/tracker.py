@@ -49,6 +49,7 @@ class Entity:
     last_action: str | None = None
     last_bbox: list | None = None          # where it was in the last frame (video only)
     last_bbox_ts: datetime | None = None
+    video: bool = False                    # was ever seen as a box (identity then needs position or make/model)
 
     @property
     def known(self) -> bool:
@@ -134,6 +135,14 @@ class Tracker:
     def gap_for(self, obj_class: str) -> float:
         return VEHICLE_ABSENCE_MIN if obj_class == "vehicle" else self.visit_gap
 
+    @staticmethod
+    def _same_identity(ent: Entity, det: Detection) -> bool:
+        for k in ("model", "make"):
+            a, b = ent.sig.get(k), getattr(det, k)
+            if a and b:
+                return str(a).lower() == str(b).lower() and Tracker._score(ent, det) is not None
+        return False
+
     def _match(self, det: Detection, ts: datetime, used: set[str]) -> tuple[Entity | None, str]:
         if not self.memory:
             return None, "high"
@@ -169,6 +178,27 @@ class Tracker:
             conf = "low"
         return best, conf
 
+    def compensate(self, camera: dict | None) -> None:
+        """Move remembered boxes with the drone's own motion (camera-motion compensation, as in BoT-SORT).
+
+        Without this, a drone that drifts 100 px makes every parked car look like a new one.
+        On a view cut nothing can be matched by position, so remembered boxes are dropped.
+        """
+        if not camera:
+            return
+        for ent in self.entities:
+            if ent.last_bbox is None:
+                continue
+            if camera.get("cut"):
+                ent.last_bbox = None
+                continue
+            a, b, c, d, e, f = camera["m"]
+            x, y, w, h = ent.last_bbox
+            cx, cy = x + w / 2, y + h / 2
+            nx, ny = a * cx + b * cy + c, d * cx + e * cy + f
+            k = (abs(a * e - b * d)) ** 0.5 or 1.0
+            ent.last_bbox = [nx - w * k / 2, ny - h * k / 2, w * k, h * k]
+
     def _spatial_assign(self, dets: list[Detection], ts: datetime) -> dict[int, Entity]:
         """Greedy nearest-box association, like a minimal SORT without a motion model.
 
@@ -182,7 +212,12 @@ class Tracker:
             x, y, w, h = det.bbox
             cx, cy = x + w / 2, y + h / 2
             for ent in self.entities:
-                if ent.last_bbox is None or ent.obj_class != det.obj_class or self._score(ent, det) is None:
+                if ent.last_bbox is None or ent.obj_class != det.obj_class:
+                    continue
+                # Position decides identity for boxes; colour estimated from pixels flickers with light
+                # and angle, so it only breaks ties. A different make/model or vehicle type still vetoes.
+                if any(ent.sig.get(k) and getattr(det, k) and str(ent.sig[k]).lower() != str(getattr(det, k)).lower()
+                       for k in ("subtype", "make", "model")):
                     continue
                 dt = (ts - ent.last_bbox_ts).total_seconds()
                 if dt <= 0 or dt > self.spatial_gap_s:
@@ -191,6 +226,8 @@ class Tracker:
                 size = max(w, h, ew, eh, 8)
                 d = ((cx - ex - ew / 2) ** 2 + (cy - ey - eh / 2) ** 2) ** 0.5 / size
                 if d <= min(3.0, 1.0 + 0.6 * dt):
+                    if ent.sig.get("color") and det.color and ent.sig["color"] != det.color:
+                        d += 0.35
                     cands.append((d, di, ent))
         cands.sort(key=lambda c: c[0])
         out, taken = {}, set()
@@ -209,7 +246,7 @@ class Tracker:
             if ent.status != "present":
                 continue
             gone_min = (ts - ent.last_seen).total_seconds() / 60
-            if gone_min > self.gap_for(ent.obj_class) or (ent.last_bbox is not None and gone_min * 60 > self.out_of_view_s):
+            if gone_min > self.gap_for(ent.obj_class) or (ent.video and gone_min * 60 > self.out_of_view_s):
                 out.append(self._exit(ent, ent.last_seen))
         return out
 
@@ -220,7 +257,9 @@ class Tracker:
         return {"kind": "EXITED", "entity": ent, "zone": ent.zone, "ts": ts,
                 "log": f"{ent.label} left {self.prop.zone_label(ent.zone).lower()}, {hhmm(ts)}."}
 
-    def observe(self, frame_id: str, ts: datetime, dets: list[Detection]) -> tuple[list[Observation], list[dict]]:
+    def observe(self, frame_id: str, ts: datetime, dets: list[Detection],
+                camera: dict | None = None) -> tuple[list[Observation], list[dict]]:
+        self.compensate(camera)
         obs: list[Observation] = []
         events: list[dict] = []
         used: set[str] = set()
@@ -230,8 +269,9 @@ class Tracker:
                 ent, conf = spatial[di], "high"
             elif det.bbox and self.spatial and self.memory:
                 # A video object that was not found by position may only be re-identified with strong
-                # evidence (same colour and type, or same make): two plain "cars" are not the same car.
-                weak = {e.entity_id for e in self.entities if e.last_bbox is not None and (self._score(e, det) or 0) < 4}
+                # evidence: a matching make or model. Colour and type are not identity in a busy scene
+                # (found on real VisDrone footage, where "grey car returned" fired for different cars).
+                weak = {e.entity_id for e in self.entities if e.video and not self._same_identity(e, det)}
                 ent, conf = self._match(det, ts, used | weak)
             else:
                 ent, conf = self._match(det, ts, used)
@@ -280,7 +320,7 @@ class Tracker:
             ent.last_seen = ts
             ent.last_action = det.action
             if det.bbox and len(det.bbox) == 4:
-                ent.last_bbox, ent.last_bbox_ts = list(det.bbox), ts
+                ent.last_bbox, ent.last_bbox_ts, ent.video = list(det.bbox), ts, True
             visit = ent.visits[-1]
             visit.frame_ids.append(frame_id)
             if zone and (not visit.zones or visit.zones[-1] != zone):

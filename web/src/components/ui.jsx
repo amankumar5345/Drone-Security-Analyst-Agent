@@ -44,6 +44,25 @@ export function ErrorNote({ error, onRetry }) {
 
 export function DetChips({ dets }) {
   if (!dets?.length) return <span className="faint small">Nothing detected</span>;
+  // Busy real footage can hold 80 objects: group identical labels so the list stays readable.
+  if (dets.length > 12) {
+    const groups = new Map();
+    for (const d of dets) {
+      const k = detLabel(d);
+      const g = groups.get(k) || { n: 0, conf: 0, src: d.source };
+      g.n += 1; g.conf += d.confidence || 0;
+      groups.set(k, g);
+    }
+    return (
+      <span style={{ display: "inline-flex", flexWrap: "wrap", gap: 6 }}>
+        {[...groups.entries()].sort((a, b) => b[1].n - a[1].n).map(([k, g]) => (
+          <span className="chip" key={k} title={`average ${Math.round((g.conf / g.n) * 100)}% confidence, from ${g.src}`}>
+            <span className="num" style={{ fontWeight: 600 }}>{g.n}</span>&nbsp;{k.toLowerCase()}
+          </span>
+        ))}
+      </span>
+    );
+  }
   return (
     <span style={{ display: "inline-flex", flexWrap: "wrap", gap: 6 }}>
       {dets.map((d, i) => (
@@ -138,15 +157,16 @@ export function FrameImage({ src, dets = [], alt, style }) {
     <div style={{ position: "relative", borderRadius: 4, overflow: "hidden", background: "var(--paper-3)", ...style }}>
       <img src={mediaUrl(src)} alt={alt || "Video frame"} loading="lazy" style={{ width: "100%", display: "block" }}
         onLoad={(e) => setSize([e.currentTarget.naturalWidth, e.currentTarget.naturalHeight])} />
-      {size && dets.filter((d) => d.bbox?.length === 4).map((d, i) => {
+      {size && dets.filter((d) => d.bbox?.length === 4).map((d, i, all) => {
         const [x, y, w, h] = d.bbox;
+        const busy = all.length > 12;  // labels only on hover, or a crowded frame is unreadable
         return (
-          <span key={i} title={detLabel(d)} style={{
+          <span key={i} title={detLabel(d)} className={busy ? "fbox busy" : "fbox"} style={{
             position: "absolute", left: `${(x / size[0]) * 100}%`, top: `${(y / size[1]) * 100}%`,
             width: `${(w / size[0]) * 100}%`, height: `${(h / size[1]) * 100}%`,
-            border: `2px solid ${d.obj_class === "person" || d.class === "person" ? "var(--heat-high)" : "var(--heat-low)"}`, borderRadius: 2,
+            border: `${busy ? 1.5 : 2}px solid ${d.obj_class === "person" || d.class === "person" ? "var(--heat-high)" : "var(--heat-low)"}`, borderRadius: 2,
           }}>
-            <span style={{ position: "absolute", left: 0, top: 0, fontSize: 11, fontWeight: 600, padding: "1px 5px", whiteSpace: "nowrap",
+            <span className="fbox-label" style={{ position: "absolute", left: 0, top: 0, fontSize: 11, fontWeight: 600, padding: "1px 5px", whiteSpace: "nowrap",
               background: d.obj_class === "person" || d.class === "person" ? "var(--heat-high)" : "var(--heat-low)", color: "#18252a", borderRadius: 2 }}>
               {d.class ? `${d.color ? d.color + " " : ""}${d.class}` : detLabel(d)}
             </span>

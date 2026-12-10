@@ -6,6 +6,7 @@ If web/dist exists, the dashboard is served from "/" too (single-service deploy)
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
@@ -20,7 +21,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from slowapi import Limiter
@@ -84,7 +85,7 @@ def _run_exists(run_id: str) -> None:
 def health():
     n = DB.execute("SELECT count(*) FROM frames").fetchone()[0]
     return {"status": "ok", "uptime_s": int(time.time() - BOOTED), "frames_indexed": n,
-            "runs": DB.execute("SELECT count(*) FROM runs").fetchone()[0], "sandboxes": len(SANDBOXES),
+            "runs": DB.execute("SELECT count(*) FROM runs").fetchone()[0], "sandboxes": len(SANDBOXES), "streams": sum(1 for x in STREAMS.values() if x["active"]),
             "video_jobs": len(JOBS), "phone_alerts": notify.enabled(),
             "meaning_search": "embeddings" if env("GEMINI_EMBED_MODEL") and get_chain().available else "concepts",
             "llm": {"enabled": get_chain().available, "providers": get_chain().status()}}
@@ -268,6 +269,94 @@ def inject(request: Request, sid: str, body: InjectBody):
     return {**out, "entities": session.entities(), "all_alerts": [a.model_dump() for a in session.alerts.alerts]}
 
 
+# ---------------- real-time stream ----------------
+# Frames of a scenario are fed to a fresh agent one at a time, paced like a live feed, and each
+# result is pushed to the browser as a server-sent event the moment it is processed.
+
+STREAMS: dict[str, dict] = {}
+STREAM_TTL_S = 30 * 60
+STREAM_ACTIVE_MAX = int(env("STREAM_ACTIVE_MAX", "4") or 4)
+
+
+def _gc_streams() -> None:
+    now = time.time()
+    for sid, st in list(STREAMS.items()):
+        if not st["active"] and now - st["created"] > STREAM_TTL_S:
+            index.delete_run(DB, st["run_id"])
+            shutil.rmtree(MEDIA / st["run_id"], ignore_errors=True)
+            STREAMS.pop(sid, None)
+    DB.commit()
+
+
+def _sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
+
+
+@app.get("/api/stream/{scenario_id}")
+@limiter.limit("6/minute")
+async def stream(request: Request, scenario_id: str, interval: float = Query(1.0, ge=0.15, le=5.0)):
+    if scenario_id not in SCENARIOS:
+        err("not_found", f"Unknown scenario {scenario_id}", 404)
+    with LOCK:
+        _gc_streams()
+        if sum(1 for st in STREAMS.values() if st["active"]) >= STREAM_ACTIVE_MAX:
+            err("busy", "Too many live streams right now — try again in a minute.", 503)
+        sid = uuid.uuid4().hex[:8]
+        sc = load_scenario(SCENARIOS[scenario_id])
+        session = AgentSession(f"live-{sid}", sc["id"], f"Live stream: {sc.get('title')}", conn=DB, use_llm=False)
+        frames_in = scenario_frames(sc)
+        STREAMS[sid] = {"run_id": session.run_id, "created": time.time(), "active": True}
+
+    frames_out: list[dict] = []
+
+    def step(f):
+        with LOCK:
+            t0 = time.perf_counter()
+            out = session.process(f)
+            frames_out.append(out["frame"])
+            DB.commit()
+            ms = (time.perf_counter() - t0) * 1000
+        for a in out["alerts"]:
+            if a.get("change") == "new":
+                notify.alert(a, "live stream")
+        return out, ms
+
+    def finish():
+        with LOCK:
+            done = session.finish()
+            # keep a bundle so the finished live run opens in every console view, like an upload
+            bundle = {"run_id": session.run_id, "scenario": {"id": sc["id"], "title": f"Live: {sc.get('title')}"},
+                      "frames": frames_out, "events": session.event_log, "alerts": done["alerts"],
+                      "entities": done["entities"], "summaries": index.get_summaries(DB, session.run_id),
+                      "one_sentence": done["one_sentence"], "paragraph": done["paragraph"], "stats": done["stats"]}
+            (MEDIA / session.run_id).mkdir(parents=True, exist_ok=True)
+            (MEDIA / session.run_id / "run.json").write_text(json.dumps(bundle, default=str))
+            return done
+
+    async def gen():
+        try:
+            yield _sse("start", {"run_id": session.run_id, "scenario_id": sc["id"], "title": sc.get("title"),
+                                 "frames": len(frames_in), "start": frames_in[0].ts, "end": frames_in[-1].ts})
+            for n, f in enumerate(frames_in):
+                if await request.is_disconnected():
+                    return
+                out, ms = await asyncio.to_thread(step, f)
+                yield _sse("frame", {"n": n, "frame": out["frame"], "events": out["events"], "alerts": out["alerts"],
+                                     "summary": out["summary"], "entities": session.entities(),
+                                     "processing_ms": round(ms, 2)})
+                if n < len(frames_in) - 1:
+                    await asyncio.sleep(interval)
+            done = await asyncio.to_thread(finish)
+            yield _sse("done", {"run_id": session.run_id, "one_sentence": done["one_sentence"],
+                                "paragraph": done["paragraph"], "stats": done["stats"],
+                                "alerts": done["alerts"], "entities": done["entities"]})
+        finally:
+            STREAMS.get(sid, {})["active"] = False
+
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
 # ---------------- uploaded video ----------------
 # The browser samples frames and runs COCO-SSD; the server captions key frames (optional,
 # free Gemini), then runs the normal agent. One job at a time keeps the free instance responsive.
@@ -370,9 +459,12 @@ def video_job(jid: str):
 
 @app.get("/api/runs/{run_id}/bundle")
 def run_bundle(run_id: str):
-    if not run_id.startswith("vid-"):
-        err("not_found", "Bundles exist only for uploaded videos; saved runs are under /data/runs", 404)
-    p = MEDIA / run_id[4:] / "run.json"
+    if run_id.startswith("live-") and run_id[5:].isalnum():
+        p = MEDIA / run_id / "run.json"
+    elif run_id.startswith("vid-"):
+        p = MEDIA / run_id[4:] / "run.json"
+    else:
+        err("not_found", "Bundles exist only for uploaded videos and live runs; saved runs are under /data/runs", 404)
     if not p.exists():
         err("not_found", "This uploaded video has expired or is still being analysed", 404, "Upload it again")
     return JSONResponse(json.loads(p.read_text()))

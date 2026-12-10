@@ -7,7 +7,8 @@ import { useSearchParams } from "react-router-dom";
 
 export const API = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
 export const mediaUrl = (u) => (u && u.startsWith("/media/") ? `${API}${u}` : u);
-export const isUploadRun = (id) => typeof id === "string" && id.startsWith("vid-");
+// runs that live only on the server: uploaded videos and finished live streams
+export const isUploadRun = (id) => typeof id === "string" && (id.startsWith("vid-") || id.startsWith("live-"));
 const DataCtx = createContext(null);
 const runCache = new Map();
 

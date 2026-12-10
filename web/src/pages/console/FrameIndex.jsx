@@ -129,7 +129,7 @@ export default function FrameIndex() {
         </div>
       </div>
       {mode === "meaning" ? <MeaningSearch runId={runId} run={run} index={index} onOpen={setFrame} /> : <>
-      <form className="panel panel-pad" onSubmit={(e) => { e.preventDefault(); setQuery(form); }}
+      <form data-tour="index" className="panel panel-pad" onSubmit={(e) => { e.preventDefault(); setQuery(form); }}
         style={{ display: "grid", gridTemplateColumns: "1.3fr 1fr 0.7fr 0.7fr 1.2fr auto", gap: 12, alignItems: "end" }} id="index-form">
         <label className="field"><span>Object</span><input className="input" placeholder="truck, blue f150, person" value={form.object} onChange={(e) => setForm({ ...form, object: e.target.value })} /></label>
         <label className="field"><span>Zone</span>

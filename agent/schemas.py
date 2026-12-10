@@ -35,6 +35,9 @@ class FrameInput(BaseModel):
     telemetry: Optional[Telemetry] = None    # None = telemetry missing for this frame
     source: Literal["text", "video"] = "text"
     detections: Optional[list["Detection"]] = None  # pre-computed (e.g. by YOLO/VLM offline)
+    # How the drone's own view moved since the previous frame, in bbox pixels:
+    # {"m": [a, b, c, d, e, f]} maps old (x, y) to (a*x + b*y + c, d*x + e*y + f); {"cut": true} = new view.
+    camera: Optional[dict] = None
 
 
 class Detection(BaseModel):

@@ -53,7 +53,7 @@ export default function Evaluation() {
         </div>
       </div>
 
-      <div className="stats" style={{ marginBottom: 40 }}>
+      <div className="stats" data-tour="eval" style={{ marginBottom: 40 }}>
         <div className="big-metric"><span className="num"><Counter value={a.dev.f1 * 100} />%</span><span className="label">Alert F1, development scenarios</span></div>
         <div className="big-metric"><span className="num"><Counter value={a.heldout ? a.heldout.f1 * 100 : null} />%</span><span className="label">Alert F1, held-out scenarios</span></div>
         <div className="big-metric"><span className="num"><Counter value={b.dev.f1 * 100} />%</span><span className="label">Without memory</span></div>

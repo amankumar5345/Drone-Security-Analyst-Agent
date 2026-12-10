@@ -101,7 +101,7 @@ export default function Ask() {
           </AnimatePresence>
           {busy && <div className="msg a muted">Searching the index…</div>}
         </div>
-        <form className="chat-input" onSubmit={(e) => { e.preventDefault(); ask(text); }}>
+        <form data-tour="ask" className="chat-input" onSubmit={(e) => { e.preventDefault(); ask(text); }}>
           <label htmlFor="q" className="sr-only" style={{ position: "absolute", left: -9999 }}>Question</label>
           <input id="q" className="input" value={text} onChange={(e) => setText(e.target.value)} maxLength={300}
             placeholder="When did the blue truck come back?" autoComplete="off" />

@@ -8,6 +8,7 @@ import Landing from "./pages/Landing";
 import ConsoleLayout from "./pages/console/Layout";
 import Overview from "./pages/console/Overview";
 import { SpotlightTracker } from "./components/fx";
+import { TourProvider } from "./components/Tour";
 
 const Replay = lazy(() => import("./pages/console/Replay"));
 const Alerts = lazy(() => import("./pages/console/Alerts"));
@@ -39,6 +40,7 @@ function App() {
   return (
     <MotionConfig reducedMotion={prefs.motion === "reduced" ? "always" : "user"}>
       <SpotlightTracker />
+      <TourProvider>
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/how" element={<Page><How /></Page>} />
@@ -57,6 +59,7 @@ function App() {
         <Route path="/dashboard" element={<Navigate to="/console" replace />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
+      </TourProvider>
     </MotionConfig>
   );
 }

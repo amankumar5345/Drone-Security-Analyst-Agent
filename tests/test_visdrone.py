@@ -71,3 +71,42 @@ def test_convert_writes_a_replayable_run(dataset, tmp_path, monkeypatch):
     labels = {e["label"] for e in r["entities"]}
     assert "Red car" in labels and "Blue car" in labels
     assert any(a["rule_id"] == "SEC_AFTERHOURS_VEHICLE" for a in r["alerts"])     # cars at the parking at 23:40
+
+
+def _tracker():
+    from datetime import datetime, timedelta
+
+    from agent.config import load_property
+    from agent.schemas import Detection
+    from agent.tracker import Tracker
+    t0 = datetime.fromisoformat("2026-12-10T16:00:00+05:30")
+    return Tracker(load_property(), "test"), Detection, t0, timedelta
+
+
+def test_camera_motion_keeps_identity_when_the_drone_drifts():
+    tr, Det, t0, td = _tracker()
+    car = dict(obj_class="vehicle", subtype="car", color="grey", zone="main_gate", source="yolo-visdrone")
+    tr.observe("f1", t0, [Det(bbox=[100, 100, 30, 20], **car), Det(bbox=[300, 120, 30, 20], **car)])
+    # the drone slid 150 px left: both cars appear 150 px to the right, one with a flickered colour
+    moved = [Det(bbox=[250, 100, 30, 20], **car), Det(bbox=[450, 120, 30, 20], **{**car, "color": "silver"})]
+    tr.observe("f2", t0 + td(seconds=8), moved, camera={"m": [1, 0, 150, 0, 1, 0]})
+    assert len(tr.entities) == 2
+
+
+def test_view_cut_does_not_reuse_identities_by_colour():
+    tr, Det, t0, td = _tracker()
+    car = dict(obj_class="vehicle", subtype="car", color="grey", zone="main_gate", source="yolo-visdrone")
+    tr.observe("f1", t0, [Det(bbox=[100, 100, 30, 20], **car)])
+    tr.observe("f2", t0 + td(seconds=8), [Det(bbox=[100, 100, 30, 20], **car)], camera={"cut": True})
+    assert len(tr.entities) == 2  # a grey car in a new view is not assumed to be the same grey car
+
+
+def test_colour_ignores_scene_tint():
+    from PIL import Image
+    # a neutral grey car in a frame with a strong blue cast
+    img = Image.new("RGB", (200, 100), (90, 100, 140))
+    img.paste((150, 160, 205), (80, 30, 120, 70))
+    assert visdrone.colour_of(img, [80, 30, 40, 40], visdrone.frame_gains(img)) in ("grey", "silver", "white")
+    red = Image.new("RGB", (200, 100), (90, 100, 140))
+    red.paste((190, 30, 40), (80, 30, 120, 70))
+    assert visdrone.colour_of(red, [80, 30, 40, 40], visdrone.frame_gains(red)) == "red"

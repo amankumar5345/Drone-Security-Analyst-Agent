@@ -218,18 +218,28 @@ def cmd_detect_eval(a) -> None:
 
 
 # ---------------------------------------------------------------- 3. real footage as runs
-def colour_of(img, box) -> str | None:
+def frame_gains(img) -> tuple[float, float, float]:
+    """Grey-world white balance gains, same as the browser (removes dusk/haze tint)."""
+    from PIL import ImageStat
+    r, g, b = ImageStat.Stat(img.convert("RGB").resize((160, 90))).mean
+    grey = (r + g + b) / 3
+    return tuple(min(1.6, max(0.6, grey / max(c, 1))) for c in (r, g, b))
+
+
+def colour_of(img, box, gains=None) -> str | None:
     """Same majority-vote colour estimate as the browser uses, on the box centre."""
     import colorsys
+    gr, gg, gb = gains or (1.0, 1.0, 1.0)
     x, y, w, h = box
     crop = img.crop((int(x + w * 0.2), int(y + h * 0.25), int(x + w * 0.8), int(y + h * 0.75))).convert("RGB")
     votes = Counter()
     raw = crop.tobytes()
     for i in range(0, len(raw) - 2, 9):
-        r, g, b = raw[i], raw[i + 1], raw[i + 2]
+        r, g, b = min(255, raw[i] * gr), min(255, raw[i + 1] * gg), min(255, raw[i + 2] * gb)
         hh, ll, ss = colorsys.rgb_to_hls(r / 255, g / 255, b / 255)
         hue = hh * 360
-        if ss < 0.18 or ll < 0.12 or ll > 0.9:
+        chroma = (max(r, g, b) - min(r, g, b)) / 255
+        if chroma < 0.16 or ll < 0.12 or ll > 0.9:
             name = "white" if ll > 0.75 else "silver" if ll > 0.5 else "grey" if ll > 0.22 else "black"
         elif ll < 0.3 and 15 < hue < 50:
             name = "brown"
@@ -241,7 +251,8 @@ def colour_of(img, box) -> str | None:
         return None
     total = sum(votes.values())
     coloured = next(((n, v) for n, v in votes.most_common() if n not in ("white", "silver", "grey", "black")), None)
-    return coloured[0] if coloured and coloured[1] / total > 0.25 else votes.most_common(1)[0][0]
+    return coloured[0] if coloured and coloured[1] / total > 0.4 else max(
+        ((n, v) for n, v in votes.items() if n in ("white", "silver", "grey", "black")), key=lambda t: t[1], default=votes.most_common(1)[0])[0]
 
 
 def cmd_convert(a) -> None:
@@ -277,7 +288,7 @@ def cmd_convert(a) -> None:
             for b in boxes:
                 d = to_detection(b, a.zone, scale)
                 if d.obj_class == "vehicle" and d.subtype in ("car", "van", "truck", "bus"):
-                    d.color = colour_of(img, b["bbox"])
+                    d.color = colour_of(img, b["bbox"], frame_gains(img))
                 dets.append(d)
         else:
             from agent.video import map_coco
@@ -289,7 +300,7 @@ def cmd_convert(a) -> None:
             for d in dets:
                 d.source = "yolov8n"
                 if d.obj_class == "vehicle":
-                    d.color = colour_of(img, d.bbox)
+                    d.color = colour_of(img, d.bbox, frame_gains(img))
                 d.bbox = [round(v * scale) for v in d.bbox]
         ts = start + timedelta(seconds=(fi - frame_ids[0]) / a.source_fps)
         fr = {"t": ts.strftime("%H:%M:%S"), "description": describe(dets), "image": f"/data/visdrone/{sid}/{name}",

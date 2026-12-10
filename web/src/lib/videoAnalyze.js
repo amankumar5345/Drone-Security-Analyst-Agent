@@ -65,25 +65,44 @@ function rgbToHsl(r, g, b) {
   let h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
   return [h * 60, s, l];
 }
+// Grey-world white balance: footage at dusk or under haze has a tint that would make every
+// grey car "blue". Average the whole frame once, then scale each channel so that average is neutral.
+const gainsCache = new WeakMap();
+export function frameGains(canvas) {
+  if (gainsCache.has(canvas)) return gainsCache.get(canvas);
+  const { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+  let r = 0, g = 0, b = 0, n = 0;
+  for (let i = 0; i < data.length; i += 64) { r += data[i]; g += data[i + 1]; b += data[i + 2]; n++; }
+  const grey = (r + g + b) / 3;
+  const gains = [grey / Math.max(r, 1), grey / Math.max(g, 1), grey / Math.max(b, 1)].map((v) => Math.min(1.6, Math.max(0.6, v)));
+  gainsCache.set(canvas, gains);
+  return gains;
+}
 export function vehicleColour(canvas, [x, y, w, h]) {
+  const [gr, gg, gb] = frameGains(canvas);
   const cx = Math.max(0, Math.round(x + w * 0.2)), cy = Math.max(0, Math.round(y + h * 0.25));
   const cw = Math.max(1, Math.round(w * 0.6)), ch = Math.max(1, Math.round(h * 0.5));
   const { data } = canvas.getContext("2d").getImageData(cx, cy, Math.min(cw, canvas.width - cx), Math.min(ch, canvas.height - cy));
   const votes = {};
   for (let i = 0; i < data.length; i += 16) {
-    const [hue, s, l] = rgbToHsl(data[i], data[i + 1], data[i + 2]);
+    const r = Math.min(255, data[i] * gr), g = Math.min(255, data[i + 1] * gg), b = Math.min(255, data[i + 2] * gb);
+    const [hue, , l] = rgbToHsl(r, g, b);
+    // chroma, not HSL saturation: shade lit by blue sky is "saturated" in HSL but has little chroma
+    const chroma = (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
     let name;
-    if (s < 0.18 || l < 0.12 || l > 0.9) name = l > 0.75 ? "white" : l > 0.5 ? "silver" : l > 0.22 ? "grey" : "black";
+    if (chroma < 0.16 || l < 0.12 || l > 0.9) name = l > 0.75 ? "white" : l > 0.5 ? "silver" : l > 0.22 ? "grey" : "black";
     else if (l < 0.3 && hue > 15 && hue < 50) name = "brown";
     else name = NAMED.reduce((b, c) => (Math.abs(c[1] - hue) < Math.abs(b[1] - hue) ? c : b))[0];
     votes[name] = (votes[name] || 0) + 1;
   }
   const ranked = Object.entries(votes).sort((a, b) => b[1] - a[1]);
   if (!ranked.length) return null;
-  // a coloured paint job wins if it is at least a quarter of the pixels
-  const coloured = ranked.find(([n]) => !["white", "silver", "grey", "black"].includes(n));
+  // a coloured paint job wins if it covers at least 40% of the pixels; otherwise the commonest neutral
+  const NEUTRAL = ["white", "silver", "grey", "black"];
+  const coloured = ranked.find(([n]) => !NEUTRAL.includes(n));
   const total = ranked.reduce((a, [, v]) => a + v, 0);
-  return coloured && coloured[1] / total > 0.25 ? coloured[0] : ranked[0][0];
+  if (coloured && coloured[1] / total > 0.4) return coloured[0];
+  return (ranked.find(([n]) => NEUTRAL.includes(n)) || ranked[0])[0];
 }
 
 // --- motion: compare each box with the nearest same-class box in the previous frame

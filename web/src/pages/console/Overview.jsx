@@ -8,7 +8,7 @@ import { Counter, Empty, ErrorNote, Sev, Skeleton } from "../../components/ui";
 import { useState } from "react";
 
 export function Timeline({ run, at, onSeek }) {
-  const n = run.frames.length;
+  const n = Math.max(run.frames.length, run.expected || 0);  // a live run reserves room for frames still coming
   const [hover, setHover] = useState(null);
   const pos = (i) => (n <= 1 ? 50 : (i / (n - 1)) * 100);
   const idx = new Map(run.frames.map((f, i) => [f.frame_id, i]));
@@ -38,17 +38,17 @@ export function Timeline({ run, at, onSeek }) {
             style={{ left: `${pos(i)}%`, height: 22 + SEV.indexOf(a.severity) * 8, background: sevColor(a.severity) }} />;
         })}
         {at != null && <span className="head" style={{ left: `calc(${pos(at)}% - 1px)` }} />}
-        {hover != null && (
+        {hover != null && run.frames[hover] && (
           <>
             <span className="tl-hover" style={{ left: `${pos(hover)}%` }} />
             <span className="tl-tip" style={{ left: `clamp(80px, ${pos(hover)}%, calc(100% - 80px))` }}>
-              {run.frames[hover].ts.slice(11, 16)}, {run.frames[hover].description}
+              {run.frames[hover]?.ts.slice(11, 16)}, {run.frames[hover]?.description}
             </span>
           </>
         )}
       </div>
       <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6 }} className="small muted">
-        <span>{hhmm(run.frames[0].ts)}</span><span>{n} frames</span><span>{hhmm(run.frames.at(-1).ts)}</span>
+        <span>{hhmm(run.frames[0].ts)}</span><span>{n} frames</span><span>{hhmm(run.expected && run.stats?.end ? run.stats.end : run.frames.at(-1).ts)}</span>
       </div>
     </div>
   );
@@ -74,7 +74,7 @@ export default function Overview() {
     <div className="page">
       <div className="ov">
         <div>
-          <div className="plan-wrap">
+          <div className="plan-wrap" data-tour="plan">
             <PropertyPlan zones={zones} dock={index.property.dock} droneZone={st.droneZone} trail={st.trail}
               present={st.present} heatByZone={st.heatByZone}
               onZoneClick={(z) => nav(`/console/index?run=${runId}&zone=${z}`)} />
@@ -91,7 +91,7 @@ export default function Overview() {
         </div>
 
         <aside style={{ display: "grid", gap: 22, alignContent: "start" }}>
-          <div>
+          <div data-tour="summary">
             <p className="label" style={{ margin: "0 0 8px" }}>In one sentence</p>
             <p className="summary-line">{run.one_sentence}</p>
           </div>

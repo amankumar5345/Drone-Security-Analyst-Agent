@@ -130,7 +130,8 @@ def _card(sc: dict, res: dict) -> dict:
     top = max((a["severity"] for a in res["alerts"]), key=sev.index, default=None)
     return {"id": sc["id"], "title": sc.get("title"), "blurb": sc.get("blurb"), "start": res["stats"]["start"],
             "end": res["stats"]["end"], "frames": res["stats"]["frames"], "alerts": len(res["alerts"]),
-            "entities": res["stats"]["entities"], "top_severity": top, "split": sc.get("split", "dev"), "one_sentence": res["one_sentence"]}
+            "entities": res["stats"]["entities"], "top_severity": top, "split": sc.get("split", "dev"), "one_sentence": res["one_sentence"],
+            "thumb": next((f.get("image") for f in sc.get("frames", []) if f.get("image")), None)}
 
 
 def _export_run(sc: dict, res: dict, conn) -> None:

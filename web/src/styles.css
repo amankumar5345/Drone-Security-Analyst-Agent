@@ -518,3 +518,50 @@ button.chip:hover { transform: translateY(-1px); }
   .report .plan-wrap::before, .panel::before, .panel::after { display: none; }
   * { animation: none !important; transition: none !important; }
 }
+
+/* frame boxes: in crowded real footage the label shows only on hover */
+.fbox.busy .fbox-label { opacity: 0; transform: translateY(-2px); transition: opacity .15s, transform .15s; pointer-events: none; z-index: 2; }
+.fbox.busy:hover { z-index: 3; }
+.fbox.busy:hover .fbox-label { opacity: 1; transform: none; }
+
+/* guided tour: a targeting reticle over the console, the rest dimmed */
+.tour { position: fixed; inset: 0; z-index: 200; pointer-events: none; }
+.tour-catch { position: absolute; inset: 0; pointer-events: auto; }
+.tour-frame {
+  position: fixed; border-radius: var(--r-m); pointer-events: none;
+  box-shadow: 0 0 0 200vmax rgba(15, 26, 30, 0.58), inset 0 0 0 1px rgba(226, 185, 59, 0.55);
+}
+.tour-frame i { position: absolute; width: 18px; height: 18px; border: 0 solid var(--heat-low); }
+.tour-frame i:nth-child(1) { left: -5px; top: -5px; border-left-width: 2.5px; border-top-width: 2.5px; }
+.tour-frame i:nth-child(2) { right: -5px; top: -5px; border-right-width: 2.5px; border-top-width: 2.5px; }
+.tour-frame i:nth-child(3) { left: -5px; bottom: -5px; border-left-width: 2.5px; border-bottom-width: 2.5px; }
+.tour-frame i:nth-child(4) { right: -5px; bottom: -5px; border-right-width: 2.5px; border-bottom-width: 2.5px; }
+.tour-card {
+  position: fixed; width: min(380px, calc(100vw - 32px)); pointer-events: auto;
+  background: var(--paper); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--r-m);
+  box-shadow: var(--shadow); padding: 18px 20px 16px; outline: none;
+}
+.tour-card h2 { margin: 10px 0 6px; }
+.tour-card p { margin: 0 0 14px; color: var(--ink-2); line-height: 1.5; }
+.tour-steps { display: flex; gap: 4px; }
+.tour-steps button { flex: 1; height: 3px; border: 0; padding: 0; border-radius: 2px; background: var(--line); cursor: pointer; }
+.tour-steps button.done { background: var(--ink-2); }
+.tour-steps button.on { background: var(--heat-low); }
+.tour-steps button:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.tour-actions { display: flex; align-items: center; gap: 8px; }
+.tour-launch { display: inline-flex; align-items: center; gap: 6px; }
+@media (prefers-reduced-motion: reduce) { .tour-frame, .tour-card { transition: none !important; } }
+.link-btn { background: none; border: 0; padding: 4px 0; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.link-btn:hover { color: var(--ink); }
+
+/* live stream */
+.source-toggle { margin-left: auto; align-self: end; }
+.source-toggle button { display: inline-flex; align-items: center; gap: 7px; }
+.source-toggle button:disabled { opacity: .45; cursor: not-allowed; }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; display: inline-block; }
+.live-dot.on { background: var(--heat-high); box-shadow: 0 0 0 0 rgba(236, 85, 40, .6); animation: live-pulse 1.4s infinite; }
+@keyframes live-pulse { 70% { box-shadow: 0 0 0 7px rgba(236, 85, 40, 0); } 100% { box-shadow: 0 0 0 0 rgba(236, 85, 40, 0); } }
+.stream-bar { gap: 12px; flex-wrap: wrap; }
+.stream-wait { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; min-height: 120px; }
+.stream-wait > p { flex-basis: 100%; }
+@media (prefers-reduced-motion: reduce) { .live-dot.on { animation: none; } }

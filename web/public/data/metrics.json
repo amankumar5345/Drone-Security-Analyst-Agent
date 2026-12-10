@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-10 12:10",
+ "generated_at": "2026-12-10 15:53",
  "modes": {
   "agent": {
    "precision": 1.0,
@@ -39,7 +39,7 @@
     "alerts_total": 5,
     "footage_hours": 9.72
    },
-   "p50_ms_per_frame": 0.2
+   "p50_ms_per_frame": 0.32
   },
   "baseline": {
    "precision": 0.4,
@@ -79,7 +79,7 @@
     "alerts_total": 6,
     "footage_hours": 9.72
    },
-   "p50_ms_per_frame": 0.14
+   "p50_ms_per_frame": 0.23
   },
   "agent_no_fuzzy": {
    "precision": 1.0,
@@ -119,7 +119,7 @@
     "alerts_total": 5,
     "footage_hours": 9.72
    },
-   "p50_ms_per_frame": 0.06
+   "p50_ms_per_frame": 0.11
   },
   "hybrid": {
    "pending": true,
@@ -814,11 +814,43 @@
     "false_alerts": [],
     "missed": []
    }
+  },
+  "40_visdrone_gateway": {
+   "agent": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 0,
+    "hours": 0.058,
+    "entity_checks": [],
+    "false_alerts": [],
+    "missed": []
+   },
+   "baseline": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 0,
+    "hours": 0.058,
+    "entity_checks": [],
+    "false_alerts": [],
+    "missed": []
+   },
+   "agent_no_fuzzy": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "alerts": 0,
+    "hours": 0.058,
+    "entity_checks": [],
+    "false_alerts": [],
+    "missed": []
+   }
   }
  },
  "llm_enabled": false,
  "llm_calls": 0,
- "build_seconds": 0.09,
+ "build_seconds": 0.59,
  "splits": {
   "01_normal_day": "dev",
   "02_repeat_visitor": "dev",
@@ -832,7 +864,8 @@
   "10_heldout_fake_courier": "heldout",
   "11_heldout_night_delivery": "heldout",
   "12_heldout_fence_walker": "heldout",
-  "13_heldout_two_blue_cars": "heldout"
+  "13_heldout_two_blue_cars": "heldout",
+  "40_visdrone_gateway": "video"
  },
  "history": [
   {

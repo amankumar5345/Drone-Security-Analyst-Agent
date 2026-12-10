@@ -1,3 +1,4 @@
+import { useTour } from "../../components/Tour";
 import { useEffect } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
@@ -34,6 +35,7 @@ export function StatusPill() {
 export default function ConsoleLayout() {
   const { index, error, prefs } = useData();
   const [runId, setRun] = useSelectedRun();
+  const { start: startTour } = useTour();
   const { run } = useRun(runId);
   const loc = useLocation();
   const scenario = index?.scenarios.find((s) => s.id === runId)
@@ -78,12 +80,15 @@ export default function ConsoleLayout() {
           <div className="mission">
             <label htmlFor="mission" className="small muted">Run</label>
             <select id="mission" value={runId} onChange={(e) => setRun(e.target.value)}>
-              {scenario?.uploaded && <option value={runId}>{scenario.title} (your upload)</option>}
+              {scenario?.uploaded && <option value={runId}>{scenario.title} ({runId.startsWith("live-") ? "live run" : "your upload"})</option>}
               {index?.scenarios.map((s) => <option key={s.id} value={s.id}>{s.title}{s.split === "heldout" ? " (held-out test)" : ""}</option>)}
             </select>
           </div>
           {scenario && <span className="clock">{spanLabel(scenario.start, scenario.end)}</span>}
-          <span style={{ marginLeft: "auto" }}><StatusPill /></span>
+          <span style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 14 }}>
+            <button className="btn small ghost tour-launch" onClick={startTour}>Take the tour</button>
+            <StatusPill />
+          </span>
         </header>
         <AnimatePresence mode="wait">
           <motion.main key={loc.pathname} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}

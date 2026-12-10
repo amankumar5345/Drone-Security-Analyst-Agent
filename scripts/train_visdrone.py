@@ -25,6 +25,8 @@ import zipfile
 from collections import defaultdict
 from pathlib import Path
 
+import numpy as np
+
 ROOT = Path(__file__).resolve().parent.parent
 OUT_JSON = ROOT / "web" / "public" / "data" / "detector.json"
 NAMES = ["pedestrian", "people", "bicycle", "car", "van", "truck", "tricycle", "awning-tricycle", "bus", "motor"]
@@ -196,6 +198,93 @@ def cmd_export(a) -> None:
     print("exported", dst.relative_to(ROOT), f"{dst.stat().st_size / 1e6:.1f} MB")
 
 
+# ------------------------------------------------------------------ demo run from real footage
+def camera_motion(prev, cur) -> dict:
+    """Estimate how the drone's view moved between two frames (ORB features + RANSAC similarity).
+
+    Returns {"m": 2x3 matrix row-major} in thumbnail pixels, or {"cut": True} when the views
+    share too little to say (the drone turned or flew to a new area).
+    """
+    import cv2
+    orb = cv2.ORB_create(2000)
+    k1, d1 = orb.detectAndCompute(prev, None)
+    k2, d2 = orb.detectAndCompute(cur, None)
+    if d1 is None or d2 is None:
+        return {"cut": True}
+    m = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True).match(d1, d2)
+    if len(m) < 30:
+        return {"cut": True}
+    p1 = np.float32([k1[x.queryIdx].pt for x in m])
+    p2 = np.float32([k2[x.trainIdx].pt for x in m])
+    H, inl = cv2.estimateAffinePartial2D(p1, p2, ransacReprojThreshold=3)
+    if H is None or int(inl.sum()) < 25 or abs(H[0, 2]) > 0.6 * cur.shape[1] or abs(H[1, 2]) > 0.6 * cur.shape[0]:
+        return {"cut": True}
+    return {"m": [round(float(v), 4) for v in H.reshape(-1)], "inliers": int(inl.sum())}
+
+
+def cmd_demo(a) -> None:
+    """Run the trained detector on one VisDrone-DET sequence and save it as a replayable run."""
+    import sys
+    from datetime import datetime, timedelta
+
+    import yaml
+    from PIL import Image
+    from ultralytics import YOLO
+    sys.path.insert(0, str(ROOT))
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from agent.config import load_property
+    from agent.video import describe, map_coco
+    from visdrone import colour_of, frame_gains
+    model = YOLO(a.model)
+    imgs = sorted(Path(a.images).glob(f"{a.seq}_*.jpg"))[a.skip: a.skip + a.max_frames]
+    if not imgs:
+        raise SystemExit(f"no images for sequence {a.seq}")
+    sid = a.id or f"40_visdrone_{a.seq}"
+    out_dir = ROOT / "web" / "public" / "data" / "visdrone" / sid
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tz = load_property().raw.get("timezone", "+05:30")
+    start = datetime.fromisoformat(f"2026-12-10T{a.start}:00{tz}")
+    first = int(imgs[0].stem.split("_")[1])
+    frames = []
+    prev_gray = None
+    for n, img_path in enumerate(imgs):
+        img = Image.open(img_path).convert("RGB")
+        thumb = img.resize((640, round(img.height * 640 / img.width)))
+        gray = np.asarray(thumb.convert("L"))
+        camera = camera_motion(prev_gray, gray) if prev_gray is not None else None
+        prev_gray = gray
+        r = model(str(img_path), imgsz=a.imgsz, conf=a.conf, verbose=False, max_det=300)[0]
+        raw = []
+        for bx in r.boxes:
+            x1, y1, x2, y2 = (float(v) for v in bx.xyxy[0])
+            raw.append({"class": r.names[int(bx.cls)], "score": float(bx.conf), "bbox": [x1, y1, x2 - x1, y2 - y1],
+                        "source": "yolo-visdrone"})
+        dets = map_coco(raw, a.zone, min_score=a.conf)
+        scale = 640 / img.width
+        gains = frame_gains(img)
+        for d in dets:
+            if d.obj_class == "vehicle" and d.subtype in ("car", "van", "truck", "bus"):
+                d.color = colour_of(img, d.bbox, gains)
+            d.bbox = [round(v * scale) for v in d.bbox]
+        name = f"frame_{n + 1:04d}.jpg"
+        thumb.save(out_dir / name, quality=74)
+        ts = start + timedelta(seconds=(int(img_path.stem.split("_")[1]) - first) / a.source_fps)
+        fr = {"t": ts.strftime("%H:%M:%S"), "description": describe(dets), "image": f"/data/visdrone/{sid}/{name}",
+              "source": "video", "detections": [d.model_dump(exclude={"entity_id"}, exclude_none=True) for d in dets]}
+        if camera:
+            fr["camera"] = camera
+        if n == 0:
+            fr["telemetry"] = {"zone": a.zone, "alt_m": 70, "battery_pct": 86, "drone_state": "HOVER"}
+        frames.append(fr)
+        print(f"frame {n + 1}/{len(imgs)}: {len(dets)} objects")
+    sc = {"id": sid, "split": "video", "title": a.title or f"VisDrone sequence {a.seq}",
+          "blurb": f"Real drone footage (VisDrone validation sequence {a.seq}, never used in training), "
+                   f"seen by the drone-trained YOLOv8n. Vehicle colours estimated from pixels.",
+          "start": start.isoformat(), "frames": frames, "ground_truth": {"alerts": [], "entities": []}}
+    (ROOT / "scenarios" / f"{sid}.yaml").write_text(yaml.safe_dump(sc, sort_keys=False, allow_unicode=True))
+    print(f"wrote scenarios/{sid}.yaml; now run: python scripts/build.py")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -226,8 +315,21 @@ def main() -> None:
     x = sub.add_parser("export")
     x.add_argument("--model", required=True)
     x.add_argument("--imgsz", type=int, default=640)
+    dm = sub.add_parser("demo")
+    dm.add_argument("--images", required=True, help="VisDrone-DET images folder")
+    dm.add_argument("--seq", required=True, help="sequence prefix, e.g. 0000291")
+    dm.add_argument("--model", required=True)
+    dm.add_argument("--zone", default="main_gate")
+    dm.add_argument("--start", default="16:10")
+    dm.add_argument("--title")
+    dm.add_argument("--id")
+    dm.add_argument("--imgsz", type=int, default=640)
+    dm.add_argument("--conf", type=float, default=0.3)
+    dm.add_argument("--source-fps", type=float, default=25.0)
+    dm.add_argument("--max-frames", type=int, default=40)
+    dm.add_argument("--skip", type=int, default=0)
     a = ap.parse_args()
-    {"prepare": cmd_prepare, "eval": cmd_eval, "train": cmd_train, "export": cmd_export}[a.cmd](a)
+    {"prepare": cmd_prepare, "eval": cmd_eval, "train": cmd_train, "export": cmd_export, "demo": cmd_demo}[a.cmd](a)
 
 
 if __name__ == "__main__":

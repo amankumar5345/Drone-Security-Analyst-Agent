@@ -68,7 +68,8 @@ function SavedFootage() {
           <div key={s.id} className="alert-row" style={{ "--c": "var(--clear)", cursor: "default" }}>
             <span className="bar" />
             <span style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
-              <span><span className="t">{s.title}</span><span className="small muted" style={{ display: "block" }}>{s.one_sentence}</span></span>
+              {s.thumb && <img src={mediaUrl(s.thumb)} alt="" loading="lazy" style={{ width: 112, aspectRatio: "16 / 9", objectFit: "cover", borderRadius: 4, border: "1px solid var(--rule)" }} />}
+              <span style={{ flex: "1 1 240px" }}><span className="t">{s.title}</span><span className="small muted" style={{ display: "block" }}>{s.one_sentence}</span></span>
               <span style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
                 <Link className="btn small" to={`/console/replay?run=${s.id}`}>Replay</Link>
                 <Link className="btn small ghost" to={`/console/ask?run=${s.id}`}>Ask</Link>
@@ -221,7 +222,7 @@ export default function Video() {
 
       {!busy && !resultRun && <SavedFootage />}
       {!busy && (
-        <form className="panel panel-pad" onSubmit={(e) => { e.preventDefault(); run(); }} style={{ display: "grid", gap: 18, marginBottom: 28 }}>
+        <form data-tour="video" className="panel panel-pad" onSubmit={(e) => { e.preventDefault(); run(); }} style={{ display: "grid", gap: 18, marginBottom: 28 }}>
           <label
             onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
             onDrop={(e) => { e.preventDefault(); setDrag(false); const f = e.dataTransfer.files?.[0]; if (f) setFile(f); }}

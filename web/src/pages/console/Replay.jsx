@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { api, isUploadRun, useData, useRun, useSelectedRun } from "../../lib/data";
+import { api, cacheRun, isUploadRun, useData, useRun, useSelectedRun } from "../../lib/data";
 import { buildReplayIndex, stateAt } from "../../lib/replay";
+import { useLiveStream } from "../../lib/stream";
 import { KIND_TEXT, SEV, hhmm, sevColor } from "../../lib/format";
 import PropertyPlan from "../../components/PropertyPlan";
 import { Timeline } from "./Overview";
@@ -114,26 +115,35 @@ function LivePanel({ runId, onResult }) {
 }
 
 export default function Replay() {
-  const { index, prefs, setPref } = useData();
+  const { index, prefs, setPref, health } = useData();
   const [runId] = useSelectedRun();
-  const { run, error } = useRun(runId);
+  const { run: saved, error } = useRun(runId);
   const [params] = useSearchParams();
   const [i, setI] = useState(() => Number(params.get("at") ?? 0));
   const [playing, setPlaying] = useState(() => params.get("at") == null);
   const [live, setLive] = useState(null);
   const [push, toasts] = useToasts();
+  // "saved": scrub the pre-built results. "stream": the server processes each frame as it arrives.
+  const [source, setSource] = useState("saved");
+  const [streamKey, setStreamKey] = useState(0);
+  const stream = useLiveStream(runId, source === "stream" ? streamKey : 0, 1.7 / prefs.speed,
+    (a, change) => push({ severity: a.severity, title: (change === "escalated" ? "Escalated: " : "") + a.text.replace(/ — .*/, ""), body: a.response ? `Drone: ${a.response.text}` : a.recommendation }));
+  const streaming = source === "stream";
+  const run = streaming ? stream.run : saved;
   const rx = useMemo(() => (run ? buildReplayIndex(run) : null), [run]);
   const prevI = useRef(-1);
+  const startStream = () => { setSource("stream"); setStreamKey((k) => k + 1); setPlaying(false); setLive(null); };
 
-  useEffect(() => { setI(Number(params.get("at") ?? 0)); setLive(null); prevI.current = -1; }, [runId]); // eslint-disable-line
+  useEffect(() => { setI(Number(params.get("at") ?? 0)); setLive(null); setSource("saved"); prevI.current = -1; }, [runId]); // eslint-disable-line
+  useEffect(() => { if (streaming && run?.frames.length) setI(run.frames.length - 1); }, [streaming, run?.frames.length]);
   useEffect(() => {
-    if (!playing || !run) return;
+    if (streaming || !playing || !run) return;
     if (i >= run.frames.length - 1) { setPlaying(false); return; }
     const t = setTimeout(() => setI((x) => x + 1), 1700 / prefs.speed);
     return () => clearTimeout(t);
   }, [playing, i, run, prefs.speed]);
   useEffect(() => {
-    if (!rx) return;
+    if (!rx || streaming) return;
     if (i > prevI.current) for (const a of rx.alerts) if (a.i > prevI.current && a.i <= i && playing) {
       push({ severity: a.severity, title: a.text.replace(/ — .*/, ""), body: a.response ? `Drone: ${a.response.text}` : a.recommendation });
     }
@@ -141,6 +151,42 @@ export default function Replay() {
   }, [i, rx]); // eslint-disable-line
 
   if (error) return <div className="page"><ErrorNote error={error} /></div>;
+  const canStream = !isUploadRun(runId) && health.state === "online";
+  const head = (
+    <div className="page-head">
+      <div>
+        <h1 className="d-2">Replay</h1>
+        <p className="lede">{streaming
+          ? "The agent server is processing this run live: each frame is sent to it as it arrives and the result comes straight back."
+          : "Watch the agent process the run frame by frame: what it saw, what it remembered and when it decided to alert."}</p>
+      </div>
+      {!isUploadRun(runId) && (
+        <div className="speed source-toggle" role="group" aria-label="Where the results come from">
+          <button className={!streaming ? "on" : ""} onClick={() => setSource("saved")}>Saved results</button>
+          <button className={streaming ? "on" : ""} onClick={startStream} disabled={!canStream}
+            title={canStream ? "Process every frame on the server, live" : "The agent server is not reachable right now"}>
+            <span className={`live-dot ${streaming && stream.status === "streaming" ? "on" : ""}`} />Live on the server
+          </button>
+        </div>
+      )}
+    </div>
+  );
+  if (streaming && (stream.status === "error" || !run || !run.frames.length)) {
+    return (
+      <div className="page">
+        {head}
+        <div className="panel panel-pad stream-wait">
+          {stream.status === "error" ? (
+            <><p className="d-4" style={{ margin: 0 }}>{stream.error}</p>
+              <p className="muted">The free server sleeps when idle and can take up to a minute to wake. Saved results still work.</p>
+              <p style={{ display: "flex", gap: 10 }}><button className="btn small" onClick={startStream}>Try again</button><button className="btn small ghost" onClick={() => setSource("saved")}>Back to saved results</button></p></>
+          ) : (
+            <><span className="live-dot on" /><span>{stream.status === "connecting" ? "Connecting to the agent server" : "Waiting for the first frame"}</span></>
+          )}
+        </div>
+      </div>
+    );
+  }
   if (!run || !index) return <div className="page"><div className="replay"><Skeleton h={520} /><Skeleton h={400} /></div></div>;
 
   const st = stateAt(run, rx, Math.min(i, run.frames.length - 1));
@@ -157,18 +203,25 @@ export default function Replay() {
 
   return (
     <div className="page">
-      <div className="page-head">
-        <div>
-          <h1 className="d-2">Replay</h1>
-          <p className="lede">Watch the agent process the run frame by frame: what it saw, what it remembered and when it decided to alert.</p>
-        </div>
-      </div>
+      {head}
       <div className="replay">
         <div>
           <div className="plan-wrap">
             <PropertyPlan zones={index.property.zones} dock={index.property.dock} droneZone={droneZone} trail={st.trail}
               present={st.present} heatByZone={heat} commands={commands} />
           </div>
+          {streaming ? (
+            <div className="controls stream-bar" aria-live="polite">
+              <span className={`live-dot ${stream.status === "streaming" ? "on" : ""}`} />
+              <span>{stream.status === "done" ? "Stream finished" : "Live"}: frame {run.frames.length} of {run.expected}</span>
+              <span className="small muted">processed on the server in {stream.ms.length ? stream.ms[stream.ms.length - 1].toFixed(1) : "–"} ms</span>
+              <span style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
+                {stream.status === "done" && <Link className="btn small" to={`/console/alerts?run=${run.run_id}`} onClick={() => cacheRun(run)}>Open this live run</Link>}
+                <button className="btn small ghost" onClick={startStream}>Restart</button>
+                <button className="btn small ghost" onClick={() => setSource("saved")}>Saved results</button>
+              </span>
+            </div>
+          ) : (
           <div className="controls">
             <button className="icon-btn" onClick={() => { setI(0); setPlaying(false); }} aria-label="Back to start"><IconBack /></button>
             <button className="btn" onClick={() => { if (i >= run.frames.length - 1) setI(0); setPlaying((p) => !p); }}>
@@ -179,12 +232,16 @@ export default function Replay() {
             </div>
             <span className="small muted" style={{ marginLeft: "auto" }}>Frame {i + 1} of {run.frames.length}</span>
           </div>
-          <Timeline run={run} at={i} onSeek={(x) => { setI(x); setPlaying(false); }} />
+          )}
+          <Timeline run={run} at={Math.min(i, run.frames.length - 1)} onSeek={streaming && stream.status !== "done" ? undefined : (x) => { setI(x); setPlaying(false); }} />
+          {streaming && stream.status === "done" && run.one_sentence && (
+            <motion.p initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="summary-line" style={{ marginTop: 18 }}>{run.one_sentence}</motion.p>
+          )}
         </div>
 
         <div style={{ display: "grid", gap: 18 }}>
           <AnimatePresence mode="wait">
-            <motion.div key={f.frame_id} className="frame-card" initial={{ opacity: 0.4 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }}>
+            <motion.div key={f.frame_id} data-tour="frame" className="frame-card" initial={{ opacity: 0.4 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }}>
               {f.image_url && <FrameImage src={f.image_url} dets={f.detections} alt={f.description} style={{ marginBottom: 12 }} />}
               <div className="clock">{hhmm(f.ts)}</div>
               <p className="desc">{f.description}</p>
@@ -222,7 +279,7 @@ export default function Replay() {
               </ul>
             )}
           </section>
-          {!isUploadRun(runId) && <LivePanel runId={runId} onResult={(r) => {
+          {!isUploadRun(runId) && !streaming && <LivePanel runId={runId} onResult={(r) => {
             setLive(r);
             for (const a of r.alerts) if (a.change !== "updated") push({ severity: a.severity, title: a.text, body: a.recommendation });
           }} />}

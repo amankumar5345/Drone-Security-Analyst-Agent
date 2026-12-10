@@ -5,6 +5,7 @@ import { useData, useRun } from "../lib/data";
 import { clockAt, hhmm, minutesOf, sevColor } from "../lib/format";
 import { Counter, Sev } from "../components/ui";
 import { Mark } from "../components/Icons";
+import { useTour } from "../components/Tour";
 import PropertyPlan from "../components/PropertyPlan";
 import { Magnetic, Marquee, Reticle, Reveal, ScrollProgress, Tilt, Topo, useParallax } from "../components/fx";
 
@@ -128,6 +129,7 @@ function LogTape() {
 
 export default function Landing() {
   const { metrics, index } = useData();
+  const { start: startTour } = useTour();
   const reduced = useReducedMotion();
   const [gl] = useState(webglOK);
   const agent = metrics?.modes?.agent, base = metrics?.modes?.baseline;
@@ -172,7 +174,7 @@ export default function Landing() {
           </motion.p>
           <motion.div className="hero-actions" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.9 }}>
             <Magnetic><Link className="btn" to="/console/replay?run=03_night_loiter">Watch the midnight replay</Link></Magnetic>
-            <Magnetic><Link className="btn ghost" to="/console">Open the console</Link></Magnetic>
+            <Magnetic><button className="btn ghost" onClick={startTour}>Take the two-minute tour</button></Magnetic>
           </motion.div>
         </motion.div>
         <HeroLog />

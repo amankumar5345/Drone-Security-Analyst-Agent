@@ -135,7 +135,8 @@
    "entities": 6,
    "top_severity": null,
    "split": "dev",
-   "one_sentence": "Between 08:00 and 19:00 Vigil watched Hillcrest Residence and tracked 3 vehicles (White Toyota Innova \u00d72 visits, Black Honda motorbike, Van) and 2 people; nothing needed an alert."
+   "one_sentence": "Between 08:00 and 19:00 Vigil watched Hillcrest Residence and tracked 3 vehicles (White Toyota Innova \u00d72 visits, Black Honda motorbike, Van) and 2 people; nothing needed an alert.",
+   "thumb": null
   },
   {
    "id": "02_repeat_visitor",
@@ -148,7 +149,8 @@
    "entities": 4,
    "top_severity": "MEDIUM",
    "split": "dev",
-   "one_sentence": "Between 09:10 and 14:05 Vigil watched Hillcrest Residence and tracked 2 vehicles (Blue Ford F150 \u00d72 visits, DHL van) and 2 people; it raised 1 alert: \u201cUnregistered Blue Ford F150 returned (2 visits today), 13:52\u201d (medium)."
+   "one_sentence": "Between 09:10 and 14:05 Vigil watched Hillcrest Residence and tracked 2 vehicles (Blue Ford F150 \u00d72 visits, DHL van) and 2 people; it raised 1 alert: \u201cUnregistered Blue Ford F150 returned (2 visits today), 13:52\u201d (medium).",
+   "thumb": null
   },
   {
    "id": "03_night_loiter",
@@ -161,7 +163,8 @@
    "entities": 2,
    "top_severity": "CRITICAL",
    "split": "dev",
-   "one_sentence": "Between 23:55 and 00:09 Vigil watched Hillcrest Residence and tracked 1 person; it raised 1 alert: \u201cPerson loitering at main gate since 23:58, 00:01\u201d (critical)."
+   "one_sentence": "Between 23:55 and 00:09 Vigil watched Hillcrest Residence and tracked 1 person; it raised 1 alert: \u201cPerson loitering at main gate since 23:58, 00:01\u201d (critical).",
+   "thumb": null
   },
   {
    "id": "04_intrusion",
@@ -174,7 +177,8 @@
    "entities": 2,
    "top_severity": "CRITICAL",
    "split": "dev",
-   "one_sentence": "Between 01:20 and 01:33 Vigil watched Hillcrest Residence and tracked 2 people; it raised 4 alerts, the most serious critical: \u201cPerson in restricted area (perimeter fence), 01:24\u201d."
+   "one_sentence": "Between 01:20 and 01:33 Vigil watched Hillcrest Residence and tracked 2 people; it raised 4 alerts, the most serious critical: \u201cPerson in restricted area (perimeter fence), 01:24\u201d.",
+   "thumb": null
   },
   {
    "id": "05_drone_safety",
@@ -187,7 +191,8 @@
    "entities": 0,
    "top_severity": "CRITICAL",
    "split": "dev",
-   "one_sentence": "Between 02:00 and 02:16 Vigil watched Hillcrest Residence and saw no people or vehicles; it raised 5 alerts, the most serious critical: \u201cDrone battery critical (14%), 02:12\u201d."
+   "one_sentence": "Between 02:00 and 02:16 Vigil watched Hillcrest Residence and saw no people or vehicles; it raised 5 alerts, the most serious critical: \u201cDrone battery critical (14%), 02:12\u201d.",
+   "thumb": null
   },
   {
    "id": "06_fire",
@@ -200,7 +205,8 @@
    "entities": 3,
    "top_severity": "CRITICAL",
    "split": "dev",
-   "one_sentence": "Between 15:40 and 15:52 Vigil watched Hillcrest Residence and tracked 1 person, plus fire and smoke; it raised 1 alert: \u201cSmoke detected near garage, 15:42\u201d (critical)."
+   "one_sentence": "Between 15:40 and 15:52 Vigil watched Hillcrest Residence and tracked 1 person, plus fire and smoke; it raised 1 alert: \u201cSmoke detected near garage, 15:42\u201d (critical).",
+   "thumb": null
   },
   {
    "id": "07_noisy_inputs",
@@ -213,7 +219,8 @@
    "entities": 4,
    "top_severity": "HIGH",
    "split": "dev",
-   "one_sentence": "Between 22:30 and 22:40 Vigil watched Hillcrest Residence and tracked 1 vehicle (Grey car) and 1 person; it raised 2 alerts, the most serious high: \u201cPerson loitering at main gate since 22:31, 22:34\u201d."
+   "one_sentence": "Between 22:30 and 22:40 Vigil watched Hillcrest Residence and tracked 1 vehicle (Grey car) and 1 person; it raised 2 alerts, the most serious high: \u201cPerson loitering at main gate since 22:31, 22:34\u201d.",
+   "thumb": null
   },
   {
    "id": "08_heldout_late_courier",
@@ -226,7 +233,8 @@
    "entities": 3,
    "top_severity": "MEDIUM",
    "split": "dev",
-   "one_sentence": "Between 22:50 and 22:56 Vigil watched Hillcrest Residence and tracked 1 vehicle (White van) and 2 people; it raised 1 alert: \u201cUnregistered White van at main gate after hours, 22:50\u201d (medium)."
+   "one_sentence": "Between 22:50 and 22:56 Vigil watched Hillcrest Residence and tracked 1 vehicle (White van) and 2 people; it raised 1 alert: \u201cUnregistered White van at main gate after hours, 22:50\u201d (medium).",
+   "thumb": null
   },
   {
    "id": "09_heldout_three_visits",
@@ -239,7 +247,8 @@
    "entities": 3,
    "top_severity": "MEDIUM",
    "split": "heldout",
-   "one_sentence": "Between 10:00 and 16:41 Vigil watched Hillcrest Residence and tracked 1 vehicle (Red Maruti Swift \u00d73 visits) and 1 person; it raised 2 alerts, the most serious medium: \u201cUnregistered Red Maruti Swift returned (2 visits today), 12:00\u201d."
+   "one_sentence": "Between 10:00 and 16:41 Vigil watched Hillcrest Residence and tracked 1 vehicle (Red Maruti Swift \u00d73 visits) and 1 person; it raised 2 alerts, the most serious medium: \u201cUnregistered Red Maruti Swift returned (2 visits today), 12:00\u201d.",
+   "thumb": null
   },
   {
    "id": "10_heldout_fake_courier",
@@ -252,7 +261,8 @@
    "entities": 1,
    "top_severity": "HIGH",
    "split": "heldout",
-   "one_sentence": "Between 01:08 and 01:16 Vigil watched Hillcrest Residence and tracked 1 person; it raised 1 alert: \u201cPerson loitering at main gate since 01:10, 01:13\u201d (high)."
+   "one_sentence": "Between 01:08 and 01:16 Vigil watched Hillcrest Residence and tracked 1 person; it raised 1 alert: \u201cPerson loitering at main gate since 01:10, 01:13\u201d (high).",
+   "thumb": null
   },
   {
    "id": "11_heldout_night_delivery",
@@ -265,7 +275,8 @@
    "entities": 2,
    "top_severity": "MEDIUM",
    "split": "heldout",
-   "one_sentence": "Between 22:38 and 22:47 Vigil watched Hillcrest Residence and tracked 1 vehicle (White van) and 1 person; it raised 1 alert: \u201cUnregistered White van at visitor parking after hours, 22:40\u201d (medium)."
+   "one_sentence": "Between 22:38 and 22:47 Vigil watched Hillcrest Residence and tracked 1 vehicle (White van) and 1 person; it raised 1 alert: \u201cUnregistered White van at visitor parking after hours, 22:40\u201d (medium).",
+   "thumb": null
   },
   {
    "id": "12_heldout_fence_walker",
@@ -278,7 +289,8 @@
    "entities": 2,
    "top_severity": "CRITICAL",
    "split": "heldout",
-   "one_sentence": "Between 23:18 and 23:23 Vigil watched Hillcrest Residence and tracked 1 person; it raised 1 alert: \u201cPerson in restricted area (perimeter fence), 23:20\u201d (critical)."
+   "one_sentence": "Between 23:18 and 23:23 Vigil watched Hillcrest Residence and tracked 1 person; it raised 1 alert: \u201cPerson in restricted area (perimeter fence), 23:20\u201d (critical).",
+   "thumb": null
   },
   {
    "id": "13_heldout_two_blue_cars",
@@ -291,7 +303,22 @@
    "entities": 2,
    "top_severity": null,
    "split": "heldout",
-   "one_sentence": "Between 10:00 and 12:40 Vigil watched Hillcrest Residence and tracked 2 vehicles (Blue Hyundai Creta, Blue Maruti Swift); nothing needed an alert."
+   "one_sentence": "Between 10:00 and 12:40 Vigil watched Hillcrest Residence and tracked 2 vehicles (Blue Hyundai Creta, Blue Maruti Swift); nothing needed an alert.",
+   "thumb": null
+  },
+  {
+   "id": "40_visdrone_gateway",
+   "title": "Real footage: the gateway car park",
+   "blurb": "Real drone footage (VisDrone validation sequence 0000291, never used in training), seen by the drone-trained YOLOv8n. Vehicle colours estimated from pixels.",
+   "start": "2026-12-10T16:10:00+05:30",
+   "end": "2026-12-10T16:13:28+05:30",
+   "frames": 21,
+   "alerts": 0,
+   "entities": 394,
+   "top_severity": null,
+   "split": "video",
+   "one_sentence": "Between 16:10 and 16:13 Vigil watched Hillcrest Residence and tracked 295 vehicles (75 black cars, 55 grey cars, 48 white cars, and others) and 99 people; nothing needed an alert.",
+   "thumb": "/data/visdrone/40_visdrone_gateway/frame_0001.jpg"
   }
  ],
  "rules": [
@@ -418,6 +445,6 @@
    "dwell_min": null
   }
  ],
- "generated_at": "2026-12-10 12:10",
+ "generated_at": "2026-12-10 15:53",
  "llm_enabled": false
 }

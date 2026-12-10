@@ -146,3 +146,31 @@ def test_saved_upload_imports_as_a_scenario(client, tmp_path):
     r = run_scenario(sc)
     assert sc["split"] == "video" and len(r["frames"]) == 3
     assert any(e["label"] == "Red car" for e in r["entities"])
+
+
+def test_live_stream_pushes_each_frame_then_a_summary(client):
+    import json as _json
+    with client.stream("GET", "/api/stream/03_night_loiter?interval=0.15") as r:
+        assert r.status_code == 200
+        assert r.headers["content-type"].startswith("text/event-stream")
+        events, cur = [], None
+        for line in r.iter_lines():
+            if line.startswith("event: "):
+                cur = line[7:]
+            elif line.startswith("data: "):
+                events.append((cur, _json.loads(line[6:])))
+    kinds = [k for k, _ in events]
+    assert kinds[0] == "start" and kinds[-1] == "done"
+    frames = [d for k, d in events if k == "frame"]
+    assert len(frames) == events[0][1]["frames"]
+    assert any(a["rule_id"] == "SEC_LOITER" for f in frames for a in f["alerts"])
+    run_id = events[-1][1]["run_id"]
+    # the streamed run is indexed like any other and can be queried afterwards
+    assert client.get(f"/api/runs/{run_id}/alerts").status_code == 200
+    b = client.get(f"/api/runs/{run_id}/bundle").json()
+    assert len(b["frames"]) == len(frames) and b["one_sentence"]
+    assert client.get("/api/runs/live-../bundle").status_code == 404
+
+
+def test_unknown_stream_is_404(client):
+    assert client.get("/api/stream/nope").status_code == 404

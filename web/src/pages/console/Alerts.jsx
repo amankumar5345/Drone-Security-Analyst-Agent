@@ -57,7 +57,7 @@ export default function Alerts() {
           {run.alerts.length ? "Switch the filter to see the other alerts." : "Everything the drone saw was expected: registered vehicles, deliveries in the delivery window and known staff. Open the Visitors view to see who came."}
         </Empty>
       ) : (
-        <div className="ov" style={{ gridTemplateColumns: "minmax(0, 0.9fr) minmax(0, 1.4fr)" }}>
+        <div className="ov" data-tour="alerts" style={{ gridTemplateColumns: "minmax(0, 0.9fr) minmax(0, 1.4fr)" }}>
           <div role="listbox" aria-label="Alerts">
             {alerts.map((a) => (
               <button key={a.alert_id} role="option" aria-selected={a.alert_id === sel?.alert_id}
