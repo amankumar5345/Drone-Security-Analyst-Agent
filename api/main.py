@@ -38,6 +38,7 @@ from agent.providers import get_chain  # noqa: E402
 from agent.qa.agent import ask as qa_ask  # noqa: E402
 from agent.schemas import FrameInput, Telemetry  # noqa: E402
 from agent import video as video_agent  # noqa: E402
+from agent import feedback as owner_feedback  # noqa: E402
 from agent import notify, semantic  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -50,6 +51,7 @@ origins = [o.strip() for o in (env("ALLOWED_ORIGINS", "*") or "*").split(",")]
 app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["*"], allow_headers=["*"])
 
 DB = index.bootstrap_live_db()
+owner_feedback.init(DB)
 LOCK = threading.Lock()
 BOOTED = time.time()
 SANDBOXES: dict[str, dict] = {}
@@ -211,7 +213,8 @@ def create_sandbox(request: Request, body: SandboxBody):
             err("busy", "Too many live sessions right now — try again in a few minutes.", 503)
         sid = uuid.uuid4().hex[:8]
         sc = load_scenario(SCENARIOS[body.scenario_id])
-        session = AgentSession(f"sbx-{sid}", sc["id"], f"Live: {sc.get('title')}", conn=DB, use_llm=False)
+        session = AgentSession(f"sbx-{sid}", sc["id"], f"Live: {sc.get('title')}", conn=DB, use_llm=False,
+                               feedback=owner_feedback.list_active(DB))
         frames_in = scenario_frames(sc)
         for f in frames_in:
             session.process(f)
@@ -293,7 +296,7 @@ def _sse(event: str, data: dict) -> str:
 
 
 @app.get("/api/stream/{scenario_id}")
-@limiter.limit("6/minute")
+@limiter.limit(env("STREAM_RATE_LIMIT", "6/minute"))
 async def stream(request: Request, scenario_id: str, interval: float = Query(1.0, ge=0.15, le=5.0)):
     if scenario_id not in SCENARIOS:
         err("not_found", f"Unknown scenario {scenario_id}", 404)
@@ -303,7 +306,8 @@ async def stream(request: Request, scenario_id: str, interval: float = Query(1.0
             err("busy", "Too many live streams right now — try again in a minute.", 503)
         sid = uuid.uuid4().hex[:8]
         sc = load_scenario(SCENARIOS[scenario_id])
-        session = AgentSession(f"live-{sid}", sc["id"], f"Live stream: {sc.get('title')}", conn=DB, use_llm=False)
+        session = AgentSession(f"live-{sid}", sc["id"], f"Live stream: {sc.get('title')}", conn=DB, use_llm=False,
+                               feedback=owner_feedback.list_active(DB))
         frames_in = scenario_frames(sc)
         STREAMS[sid] = {"run_id": session.run_id, "created": time.time(), "active": True}
 
@@ -357,6 +361,55 @@ async def stream(request: Request, scenario_id: str, interval: float = Query(1.0
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
+# ---------------- owner feedback ----------------
+# The owner's verdict on an alert changes how the agent treats that kind of object from now on.
+# It applies to new live sessions, streams and uploads; saved runs and the evaluation stay fixed.
+
+class FeedbackBody(BaseModel):
+    alert_id: str = Field(min_length=3, max_length=120)
+    verdict: str = Field(pattern="^(real|expected|false_alarm)$")
+
+
+def _feedback() -> list[dict]:
+    with LOCK:
+        return owner_feedback.list_active(DB)
+
+
+@app.get("/api/feedback")
+def list_feedback():
+    return {"items": _feedback()}
+
+
+@app.post("/api/feedback")
+@limiter.limit("12/minute")
+def give_feedback(request: Request, body: FeedbackBody):
+    with LOCK:
+        a = DB.execute("SELECT * FROM alerts WHERE alert_id = ?", (body.alert_id,)).fetchone()
+        if not a:
+            err("not_found", "Unknown alert", 404)
+        ent = None
+        if a["entity_id"]:
+            e = DB.execute("SELECT * FROM entities WHERE entity_id = ?", (a["entity_id"],)).fetchone()
+            if e:
+                ent = {"obj_class": e["obj_class"], "label": e["label"], "signature": json.loads(e["signature_json"] or "{}")}
+        try:
+            fb = owner_feedback.add(DB, body.verdict, dict(a), ent)
+        except ValueError as ex:
+            err("bad_verdict", str(ex), 422)
+        except OverflowError as ex:
+            err("full", str(ex), 409)
+    return fb
+
+
+@app.delete("/api/feedback/{feedback_id}")
+@limiter.limit("20/minute")
+def undo_feedback(request: Request, feedback_id: str):
+    with LOCK:
+        if not owner_feedback.undo(DB, feedback_id):
+            err("not_found", "Nothing to undo", 404)
+    return {"ok": True}
+
+
 # ---------------- uploaded video ----------------
 # The browser samples frames and runs COCO-SSD; the server captions key frames (optional,
 # free Gemini), then runs the normal agent. One job at a time keeps the free instance responsive.
@@ -403,6 +456,7 @@ def _run_job(jid: str) -> None:
         job.update(stage=stage, done=done, total=total)
     try:
         job["status"] = "running"
+        job["feedback"] = _feedback()
         bundle = video_agent.analyze(job, DB, MEDIA / jid, progress, lock=LOCK)
         for a in bundle["alerts"]:
             notify.alert(a, f"video: {job['title']}")

@@ -1,0 +1,76 @@
+# The household's normal week, used to simulate four weeks of patrol history.
+# The agent never reads this file directly: scripts/learn_routine.py simulates history from it
+# and the agent learns, per zone, hour and object type, how often something is seen.
+# Times are local. days: 0 = Monday. prob = chance it happens on a given day.
+days: 28
+seed: 7
+activities:
+  - name: family leaves for work and school
+    obj_class: vehicle
+    zones: [garage, driveway, main_gate]
+    window: ["07:45", "09:15"]
+    weekdays: [0, 1, 2, 3, 4]
+    prob: 0.95
+  - name: family comes home
+    obj_class: vehicle
+    zones: [main_gate, driveway, garage]
+    window: ["17:30", "20:30"]
+    prob: 0.95
+  - name: family on foot around the house
+    obj_class: person
+    zones: [front_door, driveway, garage]
+    window: ["06:30", "22:30"]
+    prob: 1.0
+    times: [3, 8]
+  - name: evening in the garden
+    obj_class: person
+    zones: [backyard]
+    window: ["17:00", "21:00"]
+    prob: 0.5
+  - name: weekend in the garden
+    obj_class: person
+    zones: [backyard, shed]
+    window: ["09:00", "18:00"]
+    weekdays: [5, 6]
+    prob: 0.8
+    times: [1, 3]
+  - name: gardener
+    obj_class: person
+    zones: [backyard, shed, garage]
+    window: ["09:00", "13:00"]
+    weekdays: [1, 4]
+    prob: 0.9
+    times: [2, 4]
+  - name: parcel deliveries
+    obj_class: [vehicle, person]
+    zones: [main_gate, parking, front_door]
+    window: ["09:30", "19:30"]
+    prob: 0.75
+    times: [1, 3]
+  - name: guests
+    obj_class: [vehicle, person]
+    zones: [parking, main_gate, front_door]
+    window: ["11:00", "21:30"]
+    prob: 0.35
+  - name: neighbour walking the dog past the fence
+    obj_class: [person, animal]
+    zones: [perimeter_fence]
+    window: ["06:30", "08:00"]
+    prob: 0.6
+  - name: evening dog walk
+    obj_class: [person, animal]
+    zones: [perimeter_fence, main_gate]
+    window: ["18:30", "20:00"]
+    prob: 0.5
+  - name: stray animals
+    obj_class: animal
+    zones: [parking, backyard, main_gate, perimeter_fence]
+    window: ["00:00", "23:59"]
+    prob: 0.45
+    times: [1, 2]
+  - name: late taxi home
+    obj_class: [vehicle, person]
+    zones: [main_gate]
+    window: ["22:00", "23:45"]
+    weekdays: [4, 5]
+    prob: 0.3

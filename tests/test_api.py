@@ -19,6 +19,7 @@ def client(tmp_path_factory):
     os.environ["MEDIA_DIR"] = str(tmp_path_factory.mktemp("media"))
     for k in ("GEMINI_API_KEY", "GROQ_API_KEY"):
         os.environ[k] = ""
+    os.environ["STREAM_RATE_LIMIT"] = "100/minute"
     from fastapi.testclient import TestClient
 
     from api.main import app
@@ -174,3 +175,42 @@ def test_live_stream_pushes_each_frame_then_a_summary(client):
 
 def test_unknown_stream_is_404(client):
     assert client.get("/api/stream/nope").status_code == 404
+
+
+def _stream_alerts(client, scenario):
+    import json as _json
+    out, cur = {"alerts": [], "events": []}, None
+    with client.stream("GET", f"/api/stream/{scenario}?interval=0.15") as r:
+        for line in r.iter_lines():
+            if line.startswith("event: "):
+                cur = line[7:]
+            elif line.startswith("data: ") and cur == "frame":
+                d = _json.loads(line[6:])
+                out["alerts"] += d["alerts"]
+                out["events"] += d["events"]
+    return out
+
+
+def test_owner_feedback_changes_the_next_live_run(client):
+    alerts = client.get("/api/runs/02_repeat_visitor/alerts").json()["alerts"]
+    repeat = next(a for a in alerts if a["rule_id"] == "SEC_REPEAT_VEHICLE")
+    # before: streaming the scenario raises the repeat-vehicle alert
+    assert any(a["rule_id"] == "SEC_REPEAT_VEHICLE" for a in _stream_alerts(client, "02_repeat_visitor")["alerts"])
+    fb = client.post("/api/feedback", json={"alert_id": repeat["alert_id"], "verdict": "expected"}).json()
+    assert fb["verdict"] == "expected" and fb["signature"].get("make")
+    after = _stream_alerts(client, "02_repeat_visitor")
+    assert not any(a["rule_id"] == "SEC_REPEAT_VEHICLE" for a in after["alerts"])
+    assert any(e["kind"] == "HELD_BACK" for e in after["events"])
+    # undo restores the old behaviour
+    assert client.delete(f"/api/feedback/{fb['feedback_id']}").status_code == 200
+    assert any(a["rule_id"] == "SEC_REPEAT_VEHICLE" for a in _stream_alerts(client, "02_repeat_visitor")["alerts"])
+
+
+def test_false_alarm_feedback_for_a_person(client):
+    alerts = client.get("/api/runs/03_night_loiter/alerts").json()["alerts"]
+    loiter = next(a for a in alerts if a["rule_id"] == "SEC_LOITER")
+    assert client.post("/api/feedback", json={"alert_id": loiter["alert_id"], "verdict": "expected"}).status_code == 422
+    fb = client.post("/api/feedback", json={"alert_id": loiter["alert_id"], "verdict": "false_alarm"}).json()
+    assert not any(a["rule_id"] == "SEC_LOITER" for a in _stream_alerts(client, "03_night_loiter")["alerts"])
+    assert [x["feedback_id"] for x in client.get("/api/feedback").json()["items"]] == [fb["feedback_id"]]
+    client.delete(f"/api/feedback/{fb['feedback_id']}")

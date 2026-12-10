@@ -35,6 +35,7 @@ export const KIND_TEXT = {
   FIRST_SEEN: "Arrived", RETURNED: "Returned", MOVED: "Moved", DWELL: "Lingering", EXITED: "Left",
   BATTERY_LOW: "Battery low", BATTERY_CRITICAL: "Battery critical", TELEMETRY_GAP: "Telemetry lost",
   TELEMETRY_RESTORED: "Telemetry back", GEOFENCE_BREACH: "Outside geofence", ALTITUDE_OUT_OF_BAND: "Altitude out of band",
+  HELD_BACK: "Held back", UNUSUAL: "Unusual for the hour",
 };
 
 // Local clock label at an offset from a run's first timestamp (keeps the run's own timezone).

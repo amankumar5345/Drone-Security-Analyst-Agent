@@ -136,6 +136,11 @@ export default function Replay() {
 
   useEffect(() => { setI(Number(params.get("at") ?? 0)); setLive(null); setSource("saved"); prevI.current = -1; }, [runId]); // eslint-disable-line
   useEffect(() => { if (streaming && run?.frames.length) setI(run.frames.length - 1); }, [streaming, run?.frames.length]);
+  // ?live=1 (from the feedback note) starts a live stream as soon as the server is reachable
+  const autoLive = useRef(params.get("live") === "1");
+  useEffect(() => {
+    if (autoLive.current && health.state === "online" && !isUploadRun(runId)) { autoLive.current = false; startStream(); }
+  }, [health.state, runId]); // eslint-disable-line
   useEffect(() => {
     if (streaming || !playing || !run) return;
     if (i >= run.frames.length - 1) { setPlaying(false); return; }
@@ -274,7 +279,7 @@ export default function Replay() {
             {recent.length === 0 ? <p className="muted small">Nothing logged yet. The log fills as objects arrive.</p> : (
               <ul className="log">
                 {recent.map((e) => (
-                  <li key={e.event_id}><span className="t">{hhmm(e.ts)}</span><span><span className="small muted">{KIND_TEXT[e.kind] || e.kind}. </span>{e.log_text.replace(/, \d\d:\d\d\.(?=$| —)/, ".")}</span></li>
+                  <li key={e.event_id} className={e.kind === "UNUSUAL" ? "unusual" : e.kind === "HELD_BACK" ? "held" : undefined}><span className="t">{hhmm(e.ts)}</span><span><span className="small muted">{KIND_TEXT[e.kind] || e.kind}. </span>{e.log_text.replace(/, \d\d:\d\d\.(?=$| —)/, ".")}</span></li>
                 ))}
               </ul>
             )}

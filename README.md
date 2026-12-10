@@ -128,6 +128,26 @@ parked there.
 - **Incident report:** Console → Incident report, printable or saved as PDF from the browser.
 - **Saved footage:** Real video → "Save as a demo run", then `python scripts/import_upload.py <file>`.
 - **Phone alerts (optional):** set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`.
+- **Real footage, saved:** Real video → Saved footage holds a VisDrone validation sequence (never used in
+  training) seen by the fine-tuned detector: `python scripts/train_visdrone.py demo --images <VisDrone-DET val images>
+  --seq 0000291 --model runs/vigil-visdrone/weights/best.pt`. The drone moves between frames, so each frame
+  records the camera motion (ORB features + RANSAC) and the tracker shifts remembered boxes before matching
+  (camera-motion compensation, as in BoT-SORT); after a view cut it never re-identifies by colour alone.
+  Vehicle colour uses grey-world white balance and a chroma test, so dusk tint and sky-lit shade don't turn
+  grey cars blue.
+- **Guided tour:** "Take the tour" on the start page or in the console bar walks through nine views.
+- **Live on the server:** Replay → "Live on the server" streams a run through a fresh agent over
+  server-sent events (`GET /api/stream/{scenario}`), one frame at a time, and the map, log and alerts update
+  as each result arrives. Finished live runs open in every console view for 30 minutes.
+- **Owner feedback:** on any alert, say whether it was right. "I know this vehicle" registers it; "False
+  alarm here" silences that rule for that kind of object in that zone. Feedback applies to new live runs,
+  streams and uploads (never to saved runs or the evaluation), the log says when it held an alert back, and
+  Settings lists everything learned, with undo (`agent/feedback.py`).
+- **Unusual for the hour:** `scripts/learn_routine.py` simulates four weeks of patrols from the household
+  routine in `config/routine.yaml` and learns, per zone, hour and object type, on how many days each was seen.
+  Sightings seen on under 10% of days become insights ("a person at the main gate was seen around this hour on
+  only 1 of the last 28 days"). They are context, kept apart from alerts, so the metrics are unchanged; the
+  normal day produces none. Ask "anything unusual?" to list them.
 - **CI and keep-alive:** `.github/workflows/ci.yml` rebuilds, tests and fails on an evaluation regression;
   `keepalive.yml` pings the free server every 10 minutes.
 

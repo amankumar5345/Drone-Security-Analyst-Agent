@@ -38,6 +38,15 @@ def answer(conn, run_id: str, question: str) -> dict:
         para = next((x["text"] for x in s if x["scope"] == "run"), "")
         return {"answer": sent if sent in para else f"{sent} {para}", "citations": [], "tools": ["get_summary"]}
 
+    if re.search(r"\b(unusual|out of the ordinary|odd|strange|abnormal|routine|normally|not normal)\b", q):
+        un = call_tool(conn, run_id, "list_unusual", {})["unusual"]
+        if not un:
+            return {"answer": "Nothing was out of the ordinary: every sighting fits the routine learned from the last four weeks.",
+                    "citations": [], "tools": ["list_unusual"]}
+        lines = [f"{u['time']}: {u['text']}" for u in un]
+        return {"answer": f"{len(un)} sighting{'s' if len(un) > 1 else ''} out of the usual routine (context only; alerts are decided by the rules):\n"
+                + "\n".join(lines), "citations": [u["frame_id"] for u in un][:5], "tools": ["list_unusual"]}
+
     if re.search(r"\balerts?\b|\bwarn|\bincident|\bthreat|\bdanger|\bwrong\b", q):
         sev = next((s for s in ("critical", "high", "medium", "low") if s in q), None)
         cat = "safety" if re.search(r"safety|drone|battery", q) else "security" if "security" in q else None

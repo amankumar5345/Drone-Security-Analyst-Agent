@@ -69,6 +69,9 @@ export default function Overview() {
   const top = run.alerts.reduce((m, a) => (SEV.indexOf(a.severity) > SEV.indexOf(m) ? a.severity : m), null);
   const visitors = run.entities.filter((e) => ["person", "vehicle"].includes(e.obj_class)).length;
   const windows = run.summaries.filter((s) => s.scope === "window");
+  const frameIdx = new Map(run.frames.map((f, k) => [f.frame_id, k]));
+  const unusual = run.events.filter((e) => e.kind === "UNUSUAL")
+    .filter((e, k, all) => all.findIndex((x) => x.log_text === e.log_text) === k).slice(0, 5);
 
   return (
     <div className="page">
@@ -115,6 +118,17 @@ export default function Overview() {
               </Link>
             ))}
           </div>
+          {unusual.length > 0 && (
+            <div>
+              <p className="label" style={{ margin: "0 0 2px" }}>Out of the usual routine</p>
+              <p className="small muted" style={{ margin: "0 0 6px" }}>Rare for the zone and hour, judged against four weeks of patrols. Context, not alerts.</p>
+              {unusual.map((e) => (
+                <Link key={e.event_id} className="unusual-row" to={`/console/replay?run=${runId}&at=${frameIdx.get(e.frame_id) ?? 0}`}>
+                  <span className="clock">{hhmm(e.ts)}</span><span>{e.log_text}</span>
+                </Link>
+              ))}
+            </div>
+          )}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
             <Link className="btn" to={`/console/replay?run=${runId}`}>Replay this run</Link>
             <Link className="btn ghost" to={`/console/report?run=${runId}`}>Incident report</Link>

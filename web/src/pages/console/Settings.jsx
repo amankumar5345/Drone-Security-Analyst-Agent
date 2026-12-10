@@ -1,4 +1,6 @@
 import { API, useData } from "../../lib/data";
+import { FeedbackList } from "../../components/Feedback";
+import { zoneLabel } from "../../lib/format";
 import { StatusPill } from "./Layout";
 
 function Choice({ label, value, options, onChange, help }) {
@@ -42,6 +44,13 @@ export default function Settings() {
           </tbody>
         </table>
         <p className="small muted">Free hosting sleeps after 15 idle minutes and takes about a minute to wake. The console keeps working from saved runs while it wakes.</p>
+      </section>
+
+      <section className="sheet" style={{ marginTop: 18 }}>
+        <h2 className="d-3" style={{ margin: "0 0 4px" }}>Learned from your feedback</h2>
+        <p className="small muted" style={{ margin: "0 0 12px", maxWidth: 680 }}>Applies to new live runs, streams and uploads. Saved runs and the evaluation are never changed by it.
+          This demo server is shared, and feedback resets when the server restarts.</p>
+        <FeedbackList zoneLabel={(z) => (z ? zoneLabel(index, z) : "any zone")} />
       </section>
 
       <section className="sheet" style={{ marginTop: 18 }}>

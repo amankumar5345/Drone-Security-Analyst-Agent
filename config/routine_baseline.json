@@ -1,0 +1,933 @@
+{
+"days": 28,
+"sightings": 613,
+"source": "simulated from config/routine.yaml",
+"days_by_key": {
+"backyard|animal|1": [
+9
+],
+"backyard|animal|10": [
+24
+],
+"backyard|animal|16": [
+1,
+8
+],
+"backyard|animal|18": [
+17
+],
+"backyard|animal|23": [
+15
+],
+"backyard|animal|3": [
+17
+],
+"backyard|person|10": [
+8,
+22
+],
+"backyard|person|11": [
+6,
+26
+],
+"backyard|person|12": [
+4,
+12
+],
+"backyard|person|13": [
+1,
+19
+],
+"backyard|person|14": [
+12,
+26
+],
+"backyard|person|16": [
+19,
+27
+],
+"backyard|person|17": [
+1,
+3,
+15,
+17,
+19,
+20
+],
+"backyard|person|18": [
+2,
+7,
+18,
+23
+],
+"backyard|person|19": [
+14,
+25
+],
+"backyard|person|20": [
+5,
+16
+],
+"backyard|person|9": [
+15,
+18,
+22,
+25
+],
+"driveway|person|10": [
+3,
+11
+],
+"driveway|person|11": [
+7,
+12,
+23
+],
+"driveway|person|12": [
+5,
+14,
+15,
+17
+],
+"driveway|person|13": [
+6,
+12,
+18
+],
+"driveway|person|14": [
+2,
+8,
+11,
+12,
+14,
+15,
+16
+],
+"driveway|person|15": [
+7,
+15,
+27
+],
+"driveway|person|16": [
+1,
+4
+],
+"driveway|person|17": [
+4,
+21
+],
+"driveway|person|18": [
+2,
+22
+],
+"driveway|person|19": [
+10,
+14,
+25
+],
+"driveway|person|20": [
+3,
+7,
+10,
+11,
+20,
+21,
+25
+],
+"driveway|person|21": [
+1,
+9,
+12,
+26
+],
+"driveway|person|22": [
+5,
+23
+],
+"driveway|person|6": [
+25,
+27
+],
+"driveway|person|7": [
+10,
+23
+],
+"driveway|person|8": [
+3,
+4,
+8,
+20,
+22,
+26,
+27
+],
+"driveway|person|9": [
+4,
+14,
+20,
+26
+],
+"driveway|vehicle|17": [
+7,
+15,
+18,
+27
+],
+"driveway|vehicle|18": [
+1,
+8,
+16,
+25
+],
+"driveway|vehicle|19": [
+2,
+9,
+17,
+21
+],
+"driveway|vehicle|20": [
+14
+],
+"driveway|vehicle|7": [
+11,
+17
+],
+"driveway|vehicle|8": [
+2,
+14,
+18,
+21,
+25
+],
+"front_door|person|10": [
+2,
+8,
+10,
+13
+],
+"front_door|person|11": [
+14,
+16,
+23
+],
+"front_door|person|12": [
+4,
+10,
+21,
+26,
+27
+],
+"front_door|person|13": [
+0,
+6,
+8,
+17,
+18,
+19,
+27
+],
+"front_door|person|14": [
+3,
+6,
+10,
+12,
+16,
+21,
+27
+],
+"front_door|person|15": [
+1,
+15,
+27
+],
+"front_door|person|16": [
+11,
+13,
+14,
+17,
+26,
+27
+],
+"front_door|person|17": [
+2,
+4,
+6,
+16,
+19,
+27
+],
+"front_door|person|18": [
+13,
+20,
+27
+],
+"front_door|person|19": [
+1,
+14,
+25
+],
+"front_door|person|20": [
+5,
+11,
+19,
+25
+],
+"front_door|person|21": [
+7,
+12,
+16,
+18,
+20,
+23,
+24
+],
+"front_door|person|22": [
+12,
+23
+],
+"front_door|person|6": [
+11,
+13
+],
+"front_door|person|7": [
+9,
+19,
+24
+],
+"front_door|person|8": [
+0,
+7,
+20
+],
+"front_door|person|9": [
+2,
+4,
+9,
+17
+],
+"front_door|vehicle|10": [
+8,
+13
+],
+"front_door|vehicle|11": [
+14
+],
+"front_door|vehicle|12": [
+10,
+21,
+27
+],
+"front_door|vehicle|13": [
+6,
+8,
+17
+],
+"front_door|vehicle|14": [
+10
+],
+"front_door|vehicle|15": [
+1
+],
+"front_door|vehicle|16": [
+11,
+13,
+27
+],
+"front_door|vehicle|17": [
+4,
+16,
+27
+],
+"front_door|vehicle|19": [
+1
+],
+"garage|person|10": [
+0,
+3,
+4,
+8,
+11,
+23,
+25
+],
+"garage|person|11": [
+1,
+12,
+22,
+23
+],
+"garage|person|12": [
+3,
+5,
+11,
+14,
+25,
+26
+],
+"garage|person|13": [
+0,
+15,
+18,
+19,
+27
+],
+"garage|person|14": [
+3,
+6,
+11,
+12,
+25
+],
+"garage|person|15": [
+5,
+7,
+13
+],
+"garage|person|16": [
+1,
+4,
+13,
+17,
+25,
+26
+],
+"garage|person|17": [
+6,
+19
+],
+"garage|person|18": [
+2,
+13,
+27
+],
+"garage|person|19": [
+8,
+10,
+12
+],
+"garage|person|20": [
+1,
+5,
+19,
+20,
+21
+],
+"garage|person|21": [
+1,
+3,
+9,
+18,
+20,
+23,
+24,
+25,
+26
+],
+"garage|person|22": [
+5
+],
+"garage|person|6": [
+20,
+22
+],
+"garage|person|7": [
+9,
+10,
+15,
+19
+],
+"garage|person|8": [
+0,
+3,
+7,
+8,
+22,
+24,
+27
+],
+"garage|person|9": [
+9,
+11,
+15,
+18,
+20,
+22,
+23,
+26
+],
+"garage|vehicle|17": [
+12,
+18,
+19,
+20
+],
+"garage|vehicle|18": [
+1,
+24
+],
+"garage|vehicle|19": [
+0
+],
+"garage|vehicle|20": [
+6,
+10
+],
+"garage|vehicle|7": [
+9,
+23
+],
+"garage|vehicle|8": [
+0,
+4,
+15,
+16,
+22,
+24,
+25
+],
+"garage|vehicle|9": [
+8
+],
+"main_gate|animal|0": [
+21
+],
+"main_gate|animal|1": [
+12
+],
+"main_gate|animal|10": [
+24
+],
+"main_gate|animal|18": [
+3,
+5,
+11,
+12,
+17,
+18,
+20
+],
+"main_gate|animal|19": [
+1,
+2,
+8,
+14,
+15,
+16,
+22,
+23,
+24,
+27
+],
+"main_gate|animal|22": [
+25
+],
+"main_gate|animal|23": [
+5
+],
+"main_gate|animal|3": [
+9,
+17
+],
+"main_gate|animal|6": [
+15
+],
+"main_gate|person|10": [
+4,
+13
+],
+"main_gate|person|11": [
+4,
+12,
+14
+],
+"main_gate|person|12": [
+7,
+17,
+18,
+20
+],
+"main_gate|person|13": [
+6,
+8,
+12
+],
+"main_gate|person|14": [
+10,
+11,
+15
+],
+"main_gate|person|15": [
+11
+],
+"main_gate|person|16": [
+11,
+12,
+13
+],
+"main_gate|person|17": [
+16
+],
+"main_gate|person|18": [
+3,
+5,
+8,
+11,
+12,
+13,
+17,
+18,
+20
+],
+"main_gate|person|19": [
+1,
+2,
+8,
+10,
+14,
+15,
+16,
+22,
+23,
+24,
+27
+],
+"main_gate|person|22": [
+25
+],
+"main_gate|person|9": [
+22
+],
+"main_gate|vehicle|10": [
+4,
+13
+],
+"main_gate|vehicle|11": [
+4,
+12,
+14
+],
+"main_gate|vehicle|12": [
+7,
+17,
+18,
+20
+],
+"main_gate|vehicle|13": [
+6,
+8,
+12
+],
+"main_gate|vehicle|14": [
+10,
+11,
+15
+],
+"main_gate|vehicle|15": [
+11
+],
+"main_gate|vehicle|16": [
+11,
+12,
+13
+],
+"main_gate|vehicle|17": [
+7,
+11,
+15,
+16,
+20
+],
+"main_gate|vehicle|18": [
+5,
+8,
+13,
+22
+],
+"main_gate|vehicle|19": [
+1,
+2,
+3,
+4,
+10,
+13,
+17
+],
+"main_gate|vehicle|20": [
+6,
+14
+],
+"main_gate|vehicle|22": [
+25
+],
+"main_gate|vehicle|7": [
+3,
+11,
+23
+],
+"main_gate|vehicle|8": [
+1,
+2,
+4,
+9,
+10,
+14,
+15,
+16,
+18,
+21,
+22
+],
+"main_gate|vehicle|9": [
+8,
+22
+],
+"parking|animal|0": [
+4,
+21
+],
+"parking|animal|11": [
+6
+],
+"parking|animal|14": [
+12
+],
+"parking|animal|15": [
+2
+],
+"parking|animal|16": [
+8
+],
+"parking|animal|17": [
+16
+],
+"parking|animal|18": [
+17
+],
+"parking|animal|5": [
+7
+],
+"parking|person|10": [
+0
+],
+"parking|person|11": [
+8,
+12,
+18
+],
+"parking|person|12": [
+7,
+10,
+20,
+21,
+27
+],
+"parking|person|13": [
+8
+],
+"parking|person|14": [
+11,
+15
+],
+"parking|person|15": [
+1,
+11,
+15
+],
+"parking|person|16": [
+12,
+14
+],
+"parking|person|17": [
+10,
+19,
+27
+],
+"parking|person|18": [
+5,
+13,
+16
+],
+"parking|vehicle|10": [
+0
+],
+"parking|vehicle|11": [
+8,
+12,
+18
+],
+"parking|vehicle|12": [
+7,
+10,
+20,
+21,
+27
+],
+"parking|vehicle|13": [
+8
+],
+"parking|vehicle|14": [
+11,
+15
+],
+"parking|vehicle|15": [
+1,
+11,
+15
+],
+"parking|vehicle|16": [
+12,
+14
+],
+"parking|vehicle|17": [
+10,
+19,
+27
+],
+"parking|vehicle|18": [
+5,
+13,
+16
+],
+"perimeter_fence|animal|1": [
+12
+],
+"perimeter_fence|animal|11": [
+6
+],
+"perimeter_fence|animal|13": [
+25
+],
+"perimeter_fence|animal|14": [
+12
+],
+"perimeter_fence|animal|15": [
+6
+],
+"perimeter_fence|animal|18": [
+3,
+5,
+8,
+9,
+11,
+12,
+17,
+18
+],
+"perimeter_fence|animal|19": [
+1,
+2,
+14,
+15,
+23,
+24
+],
+"perimeter_fence|animal|23": [
+5
+],
+"perimeter_fence|animal|3": [
+9
+],
+"perimeter_fence|animal|5": [
+7
+],
+"perimeter_fence|animal|6": [
+1,
+5,
+10,
+15,
+16,
+21,
+24,
+26,
+27
+],
+"perimeter_fence|animal|7": [
+0,
+2,
+6,
+7,
+8,
+12,
+13,
+19,
+22
+],
+"perimeter_fence|person|18": [
+3,
+5,
+8,
+9,
+11,
+12,
+17,
+18
+],
+"perimeter_fence|person|19": [
+1,
+2,
+14,
+15,
+23,
+24
+],
+"perimeter_fence|person|6": [
+1,
+5,
+10,
+15,
+16,
+21,
+24,
+26,
+27
+],
+"perimeter_fence|person|7": [
+0,
+2,
+6,
+7,
+8,
+12,
+13,
+19,
+22
+],
+"shed|person|10": [
+11,
+25
+],
+"shed|person|11": [
+5,
+6,
+22
+],
+"shed|person|12": [
+1,
+4,
+6,
+8
+],
+"shed|person|13": [
+19,
+25
+],
+"shed|person|14": [
+12,
+26
+],
+"shed|person|16": [
+19,
+27
+],
+"shed|person|17": [
+12,
+20
+],
+"shed|person|9": [
+4,
+11,
+15,
+18
+]
+}
+}

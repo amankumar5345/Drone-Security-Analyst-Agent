@@ -26,6 +26,10 @@ TOOL_SPECS = [
         "description": "Count every distinct object the agent tracked in this run, grouped by class.",
         "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
+        "name": "list_unusual",
+        "description": "Sightings the learned routine says are rare for that zone and hour (context, not alerts).",
+        "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {
         "name": "get_summary",
         "description": "Get the run summaries: one sentence, the paragraph and rolling window summaries.",
         "parameters": {"type": "object", "properties": {}}}},
@@ -57,6 +61,9 @@ def call_tool(conn, run_id: str, name: str, args: dict) -> dict:
                            for a in index.list_alerts(conn, run_id, args.get("severity"), args.get("category"))]}
     if name == "count_objects":
         return index.count_objects(conn, run_id)
+    if name == "list_unusual":
+        return {"unusual": [{"time": e["ts"][11:16], "text": e["log_text"], "frame_id": e["frame_id"]}
+                            for e in index.list_events(conn, run_id, "UNUSUAL")]}
     if name == "get_summary":
         return {"summaries": index.get_summaries(conn, run_id)}
     return {"error": f"unknown tool {name}"}

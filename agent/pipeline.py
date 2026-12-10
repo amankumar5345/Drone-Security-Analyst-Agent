@@ -11,7 +11,7 @@ from pathlib import Path
 
 import yaml
 
-from agent import index
+from agent import index, routine
 from agent.alerts import AlertManager
 from agent.analyst import Analyst
 from agent.config import hhmm, load_property, load_rules, parse_ts
@@ -34,11 +34,15 @@ class AgentSession:
     """
 
     def __init__(self, run_id: str, scenario_id: str, title: str = "", conn=None, mode: str = "agent",
-                 use_llm: bool = False, spatial: bool = True):
+                 use_llm: bool = False, spatial: bool = True, feedback: list[dict] | None = None):
         self.run_id, self.scenario_id, self.title, self.mode = run_id, scenario_id, title, mode
         self.conn = conn
         self.use_llm = use_llm
         self.prop = load_property()
+        if feedback:
+            # owner feedback changes the allowlist: give this session its own copy of the cached config
+            import copy
+            self.prop = type(self.prop)(raw=copy.deepcopy(self.prop.raw), zones=self.prop.zones)
         rules_cfg = load_rules()
         memory = mode != "baseline"
         self.tracker = Tracker(self.prop, run_id, memory=memory, spatial=spatial)
@@ -46,6 +50,12 @@ class AgentSession:
         self.rules = RulesEngine(self.prop, rules_cfg)
         self.alerts = AlertManager(run_id, rules_cfg, dedupe=memory)
         self.analyst = Analyst(self.prop, use_llm=use_llm)
+        if feedback:
+            from agent.feedback import apply
+            apply(self, feedback)
+        self._told: set[str] = set()
+        self.routine = routine.load() if mode != "baseline" else None   # learned from patrol history
+        self._unusual_seen: set[str] = set()
         self.event_log: list[dict] = []
         self._ev_n = 0
         self._window: list[dict] = []
@@ -72,6 +82,27 @@ class AgentSession:
         if self.conn is not None:
             index.write_event(self.conn, e)
         return e
+
+    def _unusual(self, ev: dict) -> dict | None:
+        """An arrival or move that the learned routine says is rare at this hour (context, not an alert)."""
+        ent = ev.get("entity")
+        if self.routine is None or ev["kind"] not in ("FIRST_SEEN", "RETURNED", "MOVED") or ent is None:
+            return None
+        if ent.known_label:                   # a registered vehicle is never "unusual"
+            return None
+        key = f"{ent.entity_id}|{ev.get('zone')}"
+        if key in self._unusual_seen:
+            return None
+        hit = routine.check(ev.get("zone"), ent.obj_class, ev["ts"], self.routine)
+        if not hit:
+            return None
+        self._unusual_seen.add(key)
+        what = {"person": "a person", "vehicle": "a vehicle", "animal": "an animal"}[ent.obj_class]
+        zone = self.prop.zone_label(ev.get("zone")).lower()
+        seen = (f"has not been seen around this hour in the last {hit['days']} days" if hit["days_seen"] == 0
+                else f"was seen around this hour on only {hit['days_seen']} of the last {hit['days']} days")
+        return {"kind": "UNUSUAL", "entity": ent, "zone": ev.get("zone"), "ts": ev["ts"], "data": hit,
+                "log": f"{ent.label} at {zone}: {what} {seen}."}
 
     def process(self, f: FrameInput) -> dict:
         t0 = time.perf_counter()
@@ -113,6 +144,9 @@ class AgentSession:
         observations, tev = self.tracker.observe(frame_id, ts, dets, camera=f.camera)
         for ev in tev:
             new_events.append(self._event(ev, frame_id))
+            insight = self._unusual(ev)
+            if insight:
+                new_events.append(self._event(insight, frame_id))
             if ev["kind"] == "EXITED":
                 for a in self.alerts.on_exit(ev["entity"].entity_id, ts):
                     changed_alerts[a.alert_id] = ("resolved", a)
@@ -121,7 +155,17 @@ class AgentSession:
         present = sum(1 for e in self.tracker.entities if e.status == "present")
         for o in observations:
             o.det.entity_id = o.entity.entity_id
-            for hit in self.rules.check_observation(o, ts, self.tracker.entities):
+            n0 = len(self.rules.suppressed)
+            hits = self.rules.check_observation(o, ts, self.tracker.entities)
+            for sup in self.rules.suppressed[n0:]:
+                # say once, in the log, when owner feedback is the reason the agent stayed quiet
+                key = f"{sup.rule_id}|{o.entity.entity_id}"
+                if "owner" in sup.reason and key not in self._told:
+                    self._told.add(key)
+                    why = "the owner registered this vehicle" if sup.reason.startswith("registered:") else sup.reason
+                    new_events.append(self._event({"kind": "HELD_BACK", "entity": o.entity, "zone": o.zone, "ts": ts,
+                                                   "log": f"No alert for {o.entity.label}: {why}."}, frame_id))
+            for hit in hits:
                 status, a = self.alerts.handle(hit)
                 if status in ("new", "escalated"):
                     self.analyst.enrich(a, hit.facts, [e["log_text"] for e in self.event_log], present)
@@ -170,6 +214,7 @@ class AgentSession:
         one_final, src = llm_polish(one, para, self.use_llm)
         stats = {"frames": self.frames_processed, "entities": len(ents), "alerts": len(alerts),
                  "events": len(self.event_log), "perception": self.perception_sources,
+                 "unusual": sum(1 for e in self.event_log if e["kind"] == "UNUSUAL"),
                  "suppressed": [s.__dict__ for s in self.rules.suppressed][:50],
                  "llm_calls": self.analyst.llm_calls, "summary_source": src,
                  "p50_ms": round(sorted(self.latency_ms)[len(self.latency_ms) // 2], 2) if self.latency_ms else 0,

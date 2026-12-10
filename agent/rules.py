@@ -42,6 +42,7 @@ class RulesEngine:
         self.prop = prop
         self.rules = cfg["rules"]
         self.suppressed: list[Suppressed] = []
+        self.owner_suppress: list[dict] = []     # false alarms the owner flagged (see agent/feedback.py)
 
     def _text(self, rule: dict, **kw) -> str:
         subj = kw.get("subject", "")
@@ -57,6 +58,14 @@ class RulesEngine:
                          and e.status == "present" and (ts - e.last_seen).total_seconds() <= 15 * 60 for e in present)
             if ok:
                 return cond.get("reason", "context")
+        return None
+
+    def _owner_suppressed(self, r: dict, o: Observation) -> str | None:
+        from agent.feedback import matches
+        for fb in self.owner_suppress:
+            if fb.get("rule_id") == r["id"] and (not fb.get("zone") or fb["zone"] == o.zone) \
+                    and matches(fb, o.entity.obj_class, {**o.entity.sig, "attributes": o.entity.sig.get("attributes", [])}):
+                return f"owner marked this as a false alarm on {fb['created_at'][:10]}"
         return None
 
     def check_observation(self, o: Observation, ts: datetime, present: list | None = None) -> list[RuleHit]:
@@ -84,6 +93,10 @@ class RulesEngine:
                 continue
             if r.get("exclude_known") and ent.known:
                 self.suppressed.append(Suppressed(r["id"], ent.label, f"registered: {ent.known_label}", ts.isoformat()))
+                continue
+            owner = self._owner_suppressed(r, o)
+            if owner:
+                self.suppressed.append(Suppressed(r["id"], ent.label, owner, ts.isoformat()))
                 continue
             why = self._context_suppressed(r, o, ts, present or [])
             if why:

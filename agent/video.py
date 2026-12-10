@@ -180,7 +180,7 @@ def analyze(job: dict, conn, media_dir: Path, progress, lock=None) -> dict:
 
 
 def _run_agent(job, conn, media_dir, progress, frames, captions, zone, z, run_id, start) -> dict:
-    session = AgentSession(run_id, run_id, job["title"], conn=conn, use_llm=False)
+    session = AgentSession(run_id, run_id, job["title"], conn=conn, use_llm=False, feedback=job.get("feedback"))
     battery = 88.0
     for i, f in enumerate(frames):
         ts = start + timedelta(seconds=float(f["t_s"]))

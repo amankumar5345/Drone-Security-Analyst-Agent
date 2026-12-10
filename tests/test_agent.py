@@ -187,3 +187,33 @@ def test_courier_without_a_van_still_raises_loitering():
 def test_two_blue_cars_of_different_makes_are_not_merged():
     r = run("13_heldout_two_blue_cars")
     assert r["alerts"] == [] and sum(e["obj_class"] == "vehicle" for e in r["entities"]) == 2
+
+
+def test_routine_is_learned_deterministically_and_flags_only_rare_sightings():
+    import json as _json
+    import subprocess
+    import sys
+    from datetime import datetime
+
+    from agent import routine
+    from agent.config import CONFIG_DIR
+    before = (CONFIG_DIR / "routine_baseline.json").read_text()
+    subprocess.run([sys.executable, "scripts/learn_routine.py"], check=True, capture_output=True)
+    assert (CONFIG_DIR / "routine_baseline.json").read_text() == before
+    base = _json.loads(before)
+    noon = datetime.fromisoformat("2026-12-10T12:10:00+05:30")
+    night = datetime.fromisoformat("2026-12-10T02:10:00+05:30")
+    assert routine.check("front_door", "person", noon, base) is None
+    hit = routine.check("backyard", "person", night, base)
+    assert hit and hit["days_seen"] == 0 and hit["days"] == 28
+    assert routine.check("backyard", "fire", night, base) is None   # hazards are the rules' job
+
+
+def test_routine_insights_do_not_change_alerts():
+    from agent.pipeline import load_scenario, run_scenario
+    normal = run_scenario(load_scenario("scenarios/01_normal_day.yaml"))
+    assert not [e for e in normal["events"] if e["kind"] == "UNUSUAL"]
+    intr = run_scenario(load_scenario("scenarios/04_intrusion.yaml"))
+    assert [e for e in intr["events"] if e["kind"] == "UNUSUAL"]
+    base = run_scenario(load_scenario("scenarios/04_intrusion.yaml"), mode="baseline")
+    assert not [e for e in base["events"] if e["kind"] == "UNUSUAL"]

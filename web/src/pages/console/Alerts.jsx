@@ -5,6 +5,7 @@ import { api, useData, useRun, useSelectedRun } from "../../lib/data";
 import { hhmm, sevColor, zoneLabel } from "../../lib/format";
 import PropertyPlan from "../../components/PropertyPlan";
 import { Drawer, Empty, ErrorNote, FrameDetail, Sev, Skeleton } from "../../components/ui";
+import { AlertFeedback } from "../../components/Feedback";
 
 const STATUS = { OPEN: "Open", ESCALATED: "Escalated", ACK: "Acknowledged", RESOLVED: "Resolved" };
 
@@ -127,6 +128,8 @@ export default function Alerts() {
                     <button className="btn small ghost" disabled={sel.status === "RESOLVED"} onClick={() => setStatus("RESOLVED")}>Resolve</button>
                     {note && <span className="small muted">{note}</span>}
                   </div>
+                  <AlertFeedback alert={sel} entity={run.entities.find((e) => e.entity_id === sel.entity_id)}
+                    zoneName={sel.zone ? zoneLabel(index, sel.zone).toLowerCase() : "this zone"} runId={runId} live={runId.startsWith("live-") || runId.startsWith("vid-")} />
                 </div>
               </motion.article>
             )}
