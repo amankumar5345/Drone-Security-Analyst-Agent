@@ -4,9 +4,10 @@ A prototype for the FlytBase Agentic AI assignment. Vigil watches what a drone s
 **memory** (who and what came, how often, for how long) and **judgement** (alerts with evidence, a
 reason and one recommended action). It works on two kinds of input:
 
-- **Real drone video**, analysed as it plays: a clip, a camera or a shared screen. Every object gets a
-  box, a vision model describes anything else in view, and the agent writes a log and raises alerts the
-  moment something happens.
+- **Real drone video**, in two modes. An **uploaded clip** is analysed whole: sampled at a frame a second,
+  detected in the browser, tracked and judged on the server, with the vision model called only when the
+  scene changes; it ends with a report and a one-sentence summary. A **camera or shared screen** is
+  analysed as it plays: boxes on the picture, a log and alerts the moment something happens.
 - **Simulated patrols** of one property (text frames plus telemetry), with hand-written ground truth,
   so the agent can be scored.
 
@@ -22,7 +23,7 @@ server takes about a minute to wake). The same explanation, with a clickable dia
 | Identify objects and events, log with context | In-browser detectors (people and vehicles from above, plus a watch list of 73 things found by name), a vision-language model, memory across frames → *"Blue Ford F150 spotted at garage, 12:00"*, *"0:16 In view: 27 vehicles (2 moving, 22 parked); 11 people"* | `agent/tracker.py`, `agent/vision.py` |
 | Security alerts from predefined rules | 12 house rules and 19 footage rules in YAML, plus rules you write in plain English | `config/rules.yaml`, `config/scene_rules.yaml`, `agent/custom_rules.py` |
 | Frame-by-frame index, query by time or object | SQLite + FTS5; filters, meaning search and follow-up questions | `agent/index.py`, `GET /api/runs/{id}/frames?object=truck` |
-| Tests | 128 tests (agent, footage engine, vision contract, API, live sessions) and an evaluation gate in CI | `tests/`, `.github/workflows/ci.yml` |
+| Tests | 132 tests (agent, footage engine, vision contract, API, live sessions) and an evaluation gate in CI | `tests/`, `.github/workflows/ci.yml` |
 | AI-generated component | the rules engine, generated from the YAML spec and then corrected | `agent/rules.py`, `PROMPTS.md` |
 | Dashboard (optional) | Live video, replay (recorded or live again), map, alerts, visitors, index, Ask, rules, evaluation | `web/` |
 | One-sentence summary (optional) | every run | `agent/memory.py`, `agent/scene.py` |
@@ -49,7 +50,7 @@ flowchart LR
 
   subgraph SRV["Server: FastAPI (api/main.py)"]
     direction TB
-    LS["Live session<br/>/api/live/*"]
+    LS["Live session or video job<br/>/api/live/*, /api/video/jobs"]
     VIS["Vision model<br/>OpenRouter, Gemini, Groq<br/>agent/vision.py"]
     subgraph ENG["Agent engines (agent/)"]
       direction TB
@@ -82,11 +83,11 @@ flowchart LR
     CI["GitHub Actions<br/>tests + eval gate"]
   end
 
-  DET -- "boxes ~1/s" --> LS
+  DET -- "boxes ~1/s (live)<br/>or the whole clip (upload)" --> LS
   MOT --> LS
-  SRC -- "keyframe every few s" --> LS
+  SRC -- "frames for the vision model" --> LS
   LS --> SC
-  LS --> VIS
+  LS -- "on events" --> VIS
   VIS -- "scene, objects, events" --> SC
   SIM --> HS
   STR --> HS
@@ -109,7 +110,8 @@ flowchart LR
 | Detectors | A YOLOv8n fine-tuned on VisDrone (small people and vehicles from above) and the **watch list**: an open-vocabulary YOLO-World model taught 73 things by name (weapons, tools, ladders, bags, animals, unusual vehicles…). "Both" merges them; the standard 80-class YOLOv8n is the fallback. All run in the browser. | `web/src/lib/yoloDetector.js`, `config/watchlist.yaml`, `web/public/models/` |
 | Drone motion | A coarse-to-fine image alignment between frames: pan, zoom or a cut to a new view. | `web/src/lib/motion.js` |
 | Live session | About once a second: boxes, a 512 px frame, the motion and the picture's brightness go to the agent, which answers with log lines and alerts at once. | `web/src/lib/liveEngine.js`, `/api/live/{id}/frames` |
-| Vision model | Every few seconds a keyframe: a one-sentence scene description, boxes for anything the detectors can't name, events from a fixed list. Providers in order (`VISION_ORDER`): OpenRouter (e.g. NVIDIA Nemotron 3.5 Super VL, free), Gemini Flash models, Groq; a used-up quota rests that model until it resets. | `agent/vision.py`, `/api/live/{id}/look` |
+| Video job | An uploaded clip: every sampled frame (boxes, a 640 px JPEG, the motion) in one request; the server runs the footage engine over the whole clip and plans the vision model's looks. | `web/src/pages/console/UploadAnalyze.jsx`, `agent/video.py`, `POST /api/video/jobs` |
+| Vision model | A one-sentence scene description, boxes for anything the detectors can't name, events from a fixed list (fire, smoke, explosion, weapon, fall…); a gun or knife named as an object also counts as a weapon. On uploads it looks only when something changes (`VisionPlan`); on live video every few seconds. Providers in order (`VISION_ORDER`): OpenRouter (e.g. NVIDIA Nemotron 3.5 Super VL, free), Gemini Flash models, Groq; a used-up quota rests that model until it resets. | `agent/vision.py`, `/api/live/{id}/look` |
 | Footage engine | Places every frame on one ground plane, so the frames form a map of the ground covered and a parked car keeps its identity while the drone pans; areas you drew or a ground grid; behaviour in body lengths and seconds. | `agent/scene.py`, `config/scene_rules.yaml` |
 | House engine | Text frames to typed detections (LLM with a strict schema, or a typo-tolerant parser); telemetry checks (battery, signal, geofence, altitude). | `agent/pipeline.py`, `agent/perception/`, `agent/telemetry.py` |
 | Memory | Matches detections to entities (by position for video, by make, model and colour for text, people only by clothing within one session); opens and closes visits; times dwell. | `agent/tracker.py` |
@@ -119,19 +121,19 @@ flowchart LR
 | Index | Every frame, detection, entity, visit, event, alert and summary, written as it happens; full-text search. | `db/schema.sql`, `agent/index.py` |
 | Ask | Questions about a run are answered only through tools over the index, citing frames; questions about Vigil itself (how to use it, models, rules, privacy, limits, troubleshooting) from a built-in guide of about 40 sections. With a key a model picks the tools; without one, a router decides which kind of question it is. | `agent/qa/`, `config/guide.md` |
 
-### Live video, step by step
+### Camera or screen, step by step
 
 ```mermaid
 sequenceDiagram
   autonumber
-  participant V as Video (file, camera, screen)
+  participant V as Camera or shared screen
   participant B as Browser (detectors + motion)
   participant S as Server (live session)
   participant E as Footage engine
   participant M as Vision model
   participant C as Console
   V->>B: every frame
-  B->>C: boxes drawn on the video (files: from a copy playing ahead)
+  B->>C: boxes drawn on the picture
   B->>S: ~1/s boxes, small frame, drone motion, brightness
   S->>E: place on the ground map, track, apply footage rules
   E-->>C: log lines and alerts, shown when the video reaches them
@@ -142,6 +144,36 @@ sequenceDiagram
   E-->>C: scene description, dashed boxes, vision alerts
   C->>S: Stop: save as a run (or discard it, from Replay)
 ```
+
+### Uploaded video, step by step
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant F as Video file
+  participant B as Browser
+  participant S as Server (video job)
+  participant E as Footage engine
+  participant M as Vision model
+  participant C as Console
+  F->>B: sample the whole clip, 1 frame a second (up to 180)
+  B->>B: drone YOLOv8n at 960 px (tiles for people only) + watch list at 640 px, drone motion
+  B->>S: POST /api/video/jobs: boxes, a 640 px JPEG and the motion for every frame
+  loop every frame
+    S->>E: place on the ground map, track, apply the 19 footage rules
+    alt first frame, new kind of object, area change, or 10 s since the last look
+      S->>M: what is in this frame? (cached by image, ≥ 3 s apart, ≤ 40 per video)
+      M-->>S: scene sentence, objects, events
+      S->>E: the sentence replaces the frame's description; events go to the rules
+    end
+  end
+  S-->>C: report: frames, detections, objects, alerts, looks and why, one sentence
+  C->>C: Replay with the map, Alerts, Frame index, Ask
+```
+
+When a provider's free quota runs out, that model rests until its quota resets and the next in
+`VISION_ORDER` takes over; if all are resting, the remaining frames are analysed without it and the report
+says how many were skipped and why.
 
 ### Simulated patrols, step by step
 
@@ -162,7 +194,7 @@ The house engine runs the same ten steps for every frame (about 0.3 ms per frame
 
 | Path | Steps |
 |---|---|
-| Video file | Console → Live video → Video file → optional areas → Analyse the video → the whole clip, about a frame a second (up to 180): accurate detection in the browser (960 px with tiles, plus the watch list) → `POST /api/video/jobs` → tracking and footage rules; the vision model only on events (first frame, a new object, an area change, or 10 s; at least 3 s apart; at most 40 per video; cached by image) → a report, and the run in Replay, Alerts and Ask |
+| Video file | Console → Live video → Video file → optional areas → Analyse the video → the whole clip, about a frame a second (up to 180): accurate detection in the browser (960 px, tiles only for people, plus the watch list) → `POST /api/video/jobs` → tracking and footage rules; the vision model only on events (first frame, a new object, an area change, or 10 s; at least 3 s apart; at most 40 per video; cached by image) → a report, and the run in Replay, Alerts and Ask |
 | Camera or screen | Console → Live video → Camera or Screen → optional areas → Start → boxes, log, alerts and vision notes as it plays → Stop and save |
 | Replay | Any footage run → **Recorded analysis** (clip with live-traced boxes, analysed frames, map, log, alerts) or **Live** (the clip analysed again as it plays, kept as a new run only if you ask) |
 | Saved runs | scenario YAML → `build.py` runs the agent → seed DB, run files, metrics → the console replays them instantly |
@@ -293,7 +325,7 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-api.txt
 cp .env.example .env            # optional: free Gemini / Groq keys
 python scripts/build.py         # runs all scenarios: db/seed.sqlite, web/public/data, metrics
-python -m pytest -q             # 128 tests
+python -m pytest -q             # 132 tests
 cd web && npm ci && npm run build && cd ..
 uvicorn api.main:app --port 8000   # open http://localhost:8000
 ```
@@ -353,8 +385,8 @@ explanations; outputs are cached in `cache/*.jsonl`, so rebuilding costs no API 
   which produced them.
 - **Limits:** the watch list only finds names on its list, from above some look alike (a bin and a can),
   and it cannot see fire; a browser cannot open a drone's RTMP/RTSP feed directly (share the controller's screen instead);
-  live camera and screen boxes trail the picture by one detector pass; the vision model looks every few
-  seconds and can be wrong; positions on the footage map come from image motion, not GPS; the free server
+  live camera and screen boxes trail the picture by one detector pass; the vision model can be wrong, and on free
+  quotas it may skip frames (the report says how many); positions on the footage map come from image motion, not GPS; the free server
   keeps footage for a day and loses it on restart.
 - **At fleet scale:** one queue per drone, stateless workers keyed by property, tracker state in Redis,
   Postgres + pgvector instead of SQLite.
@@ -372,7 +404,7 @@ scenarios/    14 runs: 8 development, 5 held-out with ground truth, 1 real VisDr
 scripts/      build, export_watchlist, train_visdrone, visdrone, import_detector, import_upload, learn_routine, scale_test,
               video_ingest, check_providers
 notebooks/    full VisDrone training on a free Kaggle or Colab GPU
-tests/        128 tests
+tests/        132 tests
 web/          React + Vite dashboard; src/lib holds the detectors, live engine, motion and tracing;
               public/models holds the ONNX detectors (drone-trained, watch list, 80-class fallback)
 ```

@@ -34,7 +34,7 @@ Both (the default) runs the drone-trained detector for people and vehicles plus 
 
 ## What models does Vigil use?
 keywords: models, ai models, which model, yolo, yolov8, yolo-world, gemini, groq, llm, vision model, neural network, machine learning, ai
-Detection runs in your browser with ONNX Runtime: a YOLOv8n fine-tuned on VisDrone drone imagery for people and vehicles, YOLO-World (an open-vocabulary detector) for the watch list, and the standard 80-class YOLOv8n as a fallback. Every few seconds a keyframe goes to a free vision-language model (Gemini Flash, with older Flash models and Groq as backups) that describes the scene and reports events such as fire or a fall. Language models (Gemini, then Groq) write alert explanations and answer questions in Ask when a key is set. Alerts themselves are decided by readable rules, not by a model.
+Detection runs in your browser with ONNX Runtime: a YOLOv8n fine-tuned on VisDrone drone imagery for people and vehicles, YOLO-World (an open-vocabulary detector) for the watch list, and the standard 80-class YOLOv8n as a fallback. A free vision-language model (NVIDIA Nemotron VL through OpenRouter, then Gemini Flash models, then Groq) describes the scene and reports events such as fire or a fall: on an uploaded video only when something changes, on live video every few seconds. Language models (Gemini, then Groq) write alert explanations and answer questions in Ask when a key is set. Alerts themselves are decided by readable rules, not by a model.
 
 ## What is the drone-trained detector?
 keywords: visdrone, fine-tuned, yolov8n, people and vehicles, small objects, accuracy, accurate, how accurate, how good is the detector, f1, precision, recall, training
@@ -50,7 +50,7 @@ Edit config/watchlist.yaml (add the name to a group, or make a new group with a 
 
 ## Can it detect fire and smoke?
 keywords: fire, smoke, flames, burning, fire detection, smoke detection, wildfire
-Yes, through the vision model, not the detectors. Tested on 90 fire photos, the watch-list detector found no fire at any score (fire has no fixed shape), so fire and smoke are left to the vision model, which looks at a keyframe every few seconds and reports fire, smoke and floods with a confidence. Events it is at least 60% sure of raise an alert (fire is critical); the rest are logged. The vision model needs a free Gemini or Groq key on the server.
+Yes, through the vision model, not the detectors. Tested on 90 fire photos, the watch-list detector found no fire at any score (fire has no fixed shape), so fire and smoke are left to the vision model, which looks whenever the scene changes (every few seconds on live video) and reports fire, smoke, explosions and floods with a confidence. Events it is at least 60% sure of raise an alert (fire is critical); the rest are logged. The vision model needs a free OpenRouter, Gemini or Groq key on the server.
 
 ## When does the vision model look at an uploaded video?
 keywords: vision looks, event triggered, how often vision, vision calls, cap, 40 looks, cache, new object, vision quota per video
@@ -58,7 +58,7 @@ For a video file, the vision model is not called on every frame. It looks at the
 
 ## What is the vision model?
 keywords: vision model, gemini vision, vlm, vision language model, describe scene, dashed boxes, sees anything, keyframe, scene description
-While live video plays, a keyframe goes every few seconds to a free vision-language model: NVIDIA Nemotron 3.5 Super VL through OpenRouter when that key is set, then Gemini Flash models, then Groq. It returns a one-sentence description of the scene, boxes for objects the detectors cannot name (drawn as white dashed boxes) and events from a fixed list: fire, smoke, weapon, fight, fall, crash, medical emergency, flood, climbing, trespass, vandalism, theft, suspicious object, crowd panic, hazard and wildlife. Its answer is checked against a strict format, and a shared per-minute cap protects the free quota.
+On an uploaded video the vision model looks only when something changes: the first frame, a new kind of object, an object moving to another area, or 10 seconds without a look, at least 3 seconds apart and at most 40 looks a video, cached by image; its sentence replaces that frame's description. While live video plays, a keyframe goes every few seconds. The models are tried in order: NVIDIA Nemotron 3.5 Super VL through OpenRouter when that key is set, then Gemini Flash models, then Groq. It returns a one-sentence description of the scene, boxes for objects the detectors cannot name (drawn as white dashed boxes) and events from a fixed list: fire, smoke, weapon, fight, fall, crash, medical emergency, flood, climbing, trespass, vandalism, theft, suspicious object, crowd panic, hazard and wildlife. Its answer is checked against a strict format, a gun or knife it names as an object also counts as a weapon, and a shared per-minute cap protects the free quota.
 
 ## Why is the vision model off or not answering?
 keywords: vision not configured, vision off, vision model not working, not working, is the vlm working, vlm, gemini key, 503, 429, quota, daily limit, too many requests, busy, overloaded, vision model error, no description, resting
@@ -118,7 +118,7 @@ The Run picker at the top lists runs. "Saved runs" are fourteen built-in runs: e
 
 ## Where is my footage kept, and for how long?
 keywords: privacy, private, is my video private, secure, safe, data, storage, retention, delete, how long, kept, expire, uploaded, upload privacy, security of data, who can see
-Your original clip stays in your browser (IndexedDB, the newest four clips) and is never uploaded. During analysis, small frames (512 px JPEGs), the boxes and the drone's estimated motion go to the server, and a keyframe every few seconds goes to the vision model if it is on. Saved runs stay on the free server for 24 hours (RUN_KEEP_HOURS), or until it restarts, and are listed under "Analysed on this server". People are never identified: no faces, no number plates.
+Your original clip stays in your browser (IndexedDB, the newest four clips) and is never uploaded. During analysis, small frames (512 px live, 640 px for uploads), the boxes and the drone's estimated motion go to the server, and some of those frames go to the vision model if it is on. Saved runs stay on the free server for 24 hours (RUN_KEEP_HOURS), or until it restarts, and are listed under "Analysed on this server". People are never identified: no faces, no number plates.
 
 ## Why does the site say "Agent waking up"?
 keywords: waking up, slow start, server asleep, offline, cold start, render free, loading, not responding
