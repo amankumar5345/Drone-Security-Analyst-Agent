@@ -11,7 +11,7 @@
    log lines and alerts are ready when the visible video reaches their moment. Live streams cannot
    be read ahead: their boxes are drawn from the latest pass, a fraction of a second behind. */
 import { api } from "./data";
-import { detectYolo } from "./yoloDetector";
+import { detectYolo, vehicleFloor } from "./yoloDetector";
 import { estimateMotion } from "./motion";
 import { vehicleColour } from "./videoAnalyze";
 
@@ -121,6 +121,7 @@ export function runEngine(opts) {
           if (pass % extraEvery === 0) lastMore = await detectYolo(opts.extra, canvas, { size: opts.extra.meta.live_imgsz || 640, mode: "fast" });
           raw = mergeBoth(raw, lastMore, opts.extra.meta.class_of);
         }
+        raw = vehicleFloor(raw, opts.extra?.meta.class_of);
       } catch { await new Promise((r) => setTimeout(r, 300)); continue; }
       if (!alive) break;
       pass++;

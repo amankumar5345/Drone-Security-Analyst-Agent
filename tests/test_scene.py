@@ -260,3 +260,22 @@ def test_openrouter_vision_comes_first_and_falls_back(monkeypatch):
     vision.look("data:image/jpeg;base64,xx")
     assert sent == [None]                                                  # remembered: asked plainly from then on
     vision._plain.clear()
+
+
+def test_vehicles_need_half_confidence():
+    """Cars and trucks below 50% were often not there: dropped. People keep their own, lower threshold."""
+    from agent.video import map_coco
+    raw = [{"class": "car", "score": 0.45, "bbox": [0, 0, 10, 10]},
+           {"class": "truck", "score": 0.49, "bbox": [20, 0, 10, 10]},
+           {"class": "car", "score": 0.55, "bbox": [40, 0, 10, 10]},
+           {"class": "person", "score": 0.3, "bbox": [60, 0, 4, 8]},
+           {"class": "boat", "score": 0.45, "bbox": [80, 0, 10, 10]}]
+    dets = map_coco(raw, "scene", min_score=0.15, objects=True)
+    assert sorted((d.obj_class, d.subtype) for d in dets) == [("person", None), ("vehicle", "car")]
+
+
+def test_vehicle_floor_can_be_set(monkeypatch):
+    from agent.video import map_coco
+    monkeypatch.setenv("VEHICLE_MIN_SCORE", "0.4")
+    dets = map_coco([{"class": "car", "score": 0.45, "bbox": [0, 0, 10, 10]}], "scene", min_score=0.15, objects=True)
+    assert len(dets) == 1

@@ -279,7 +279,7 @@ def cmd_fpbench(a) -> None:
     for c in configs:
         for cls in ("vehicle", "person"):
             g = {k: [x for x in v if x[0] == cls] for k, v in gts.items()}
-            for t in (0.2, 0.25, 0.3, 0.35):
+            for t in (0.2, 0.25, 0.3, 0.35, 0.4, 0.5):
                 fp = sum(1 for n in neg[c] for s_, k_, _ in n if k_ == cls and s_ >= t) / max(1, len(neg[c]))
                 r = score({k: [q for q in v if q[1] == cls] for k, v in pos[c].items()}, g, ign, t)[cls]
                 print(f"{c:14s} {cls:8s} {t:5.2f} {fp:25.2f} {r['recall']:7.3f} {r['precision']:10.3f}")

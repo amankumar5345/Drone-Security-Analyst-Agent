@@ -23,7 +23,7 @@ server takes about a minute to wake). The same explanation, with a clickable dia
 | Identify objects and events, log with context | In-browser detectors (people and vehicles from above, plus a watch list of 73 things found by name), a vision-language model, memory across frames → *"Blue Ford F150 spotted at garage, 12:00"*, *"0:16 In view: 27 vehicles (2 moving, 22 parked); 11 people"* | `agent/tracker.py`, `agent/vision.py` |
 | Security alerts from predefined rules | 12 house rules and 19 footage rules in YAML, plus rules you write in plain English | `config/rules.yaml`, `config/scene_rules.yaml`, `agent/custom_rules.py` |
 | Frame-by-frame index, query by time or object | SQLite + FTS5; filters, meaning search and follow-up questions | `agent/index.py`, `GET /api/runs/{id}/frames?object=truck` |
-| Tests | 132 tests (agent, footage engine, vision contract, API, live sessions) and an evaluation gate in CI | `tests/`, `.github/workflows/ci.yml` |
+| Tests | 134 tests (agent, footage engine, vision contract, API, live sessions) and an evaluation gate in CI | `tests/`, `.github/workflows/ci.yml` |
 | AI-generated component | the rules engine, generated from the YAML spec and then corrected | `agent/rules.py`, `PROMPTS.md` |
 | Dashboard (optional) | Live video, replay (recorded or live again), map, alerts, visitors, index, Ask, rules, evaluation | `web/` |
 | One-sentence summary (optional) | every run | `agent/memory.py`, `agent/scene.py` |
@@ -157,7 +157,7 @@ sequenceDiagram
   participant M as Vision model
   participant C as Console
   F->>B: sample the whole clip, 1 frame a second (up to 180)
-  B->>B: drone YOLOv8n at 960 px (tiles for people only) + watch list at 640 px, drone motion
+  B->>B: drone YOLOv8n at 960 px (tiles for people only) + watch list at 640 px; vehicles only at ≥ 50%; drone motion
   B->>S: POST /api/video/jobs: boxes, a 640 px JPEG and the motion for every frame
   loop every frame
     S->>E: place on the ground map, track, apply the 19 footage rules
@@ -194,7 +194,7 @@ The house engine runs the same ten steps for every frame (about 0.3 ms per frame
 
 | Path | Steps |
 |---|---|
-| Video file | Console → Live video → Video file → optional areas → Analyse the video → the whole clip, about a frame a second (up to 180): accurate detection in the browser (960 px, tiles only for people, plus the watch list) → `POST /api/video/jobs` → tracking and footage rules; the vision model only on events (first frame, a new object, an area change, or 10 s; at least 3 s apart; at most 40 per video; cached by image) → a report, and the run in Replay, Alerts and Ask |
+| Video file | Console → Live video → Video file → optional areas → Analyse the video → the whole clip, about a frame a second (up to 180): accurate detection in the browser (960 px, tiles only for people, vehicles only at 50% or more, plus the watch list) → `POST /api/video/jobs` → tracking and footage rules; the vision model only on events (first frame, a new object, an area change, or 10 s; at least 3 s apart; at most 40 per video; cached by image) → a report, and the run in Replay, Alerts and Ask |
 | Camera or screen | Console → Live video → Camera or Screen → optional areas → Start → boxes, log, alerts and vision notes as it plays → Stop and save |
 | Replay | Any footage run → **Recorded analysis** (clip with live-traced boxes, analysed frames, map, log, alerts) or **Live** (the clip analysed again as it plays, kept as a new run only if you ask) |
 | Saved runs | scenario YAML → `build.py` runs the agent → seed DB, run files, metrics → the console replays them instantly |
@@ -274,8 +274,21 @@ how often a setting invents objects. `python scripts/train_visdrone.py fp-bench`
 validation patches that touch no labelled object: with 2x2 tiles the model invented **1.6 vehicles per empty
 patch** (conf 0.25), without tiles 0.2 (conf 0.3), and the invented ones mostly persist when the view shifts,
 so a two-frame check would not remove them. Uploaded video therefore runs the accurate mode with tiles **only
-for people** (who need them: recall 0.40 against 0.27 without) and the whole frame for vehicles, at conf 0.3:
-vehicle recall 0.51, precision 0.86.
+for people** (who need them: recall 0.40 against 0.27 without) and the whole frame for vehicles.
+
+**Vehicles need 50% confidence.** Even without tiles, empty roads, roofs and shadows still became cars and
+trucks, so everywhere (live, uploads, replay, and again on the server) a vehicle is shown, tracked and logged
+only when the detector is at least 50% sure. On the same empty patches (960 px, 110 images):
+
+| Vehicle threshold | Invented per empty patch | Recall | Precision |
+|---|---|---|---|
+| 0.30 (before) | 0.21 | 0.51 | 0.86 |
+| 0.40 | 0.09 | 0.44 | 0.92 |
+| **0.50 (now)** | **0.06** | 0.37 | **0.96** |
+
+The cost is about a third fewer real vehicles found, mostly tiny, far-away ones. On the street test clip the
+tracked vehicles fell from 54 to 36 with people unchanged (128). The floor is `VEHICLE_MIN` in
+`web/src/lib/yoloDetector.js` and `VEHICLE_MIN_SCORE` on the server.
 
 Live video uses 640 px to keep up with playback. Tiles overlap by 20% and are merged with class-aware
 non-maximum suppression, the same way in Python and in the browser.
@@ -325,7 +338,7 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-api.txt
 cp .env.example .env            # optional: free Gemini / Groq keys
 python scripts/build.py         # runs all scenarios: db/seed.sqlite, web/public/data, metrics
-python -m pytest -q             # 132 tests
+python -m pytest -q             # 134 tests
 cd web && npm ci && npm run build && cd ..
 uvicorn api.main:app --port 8000   # open http://localhost:8000
 ```
@@ -341,6 +354,7 @@ explanations; outputs are cached in `cache/*.jsonl`, so rebuilding costs no API 
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | Free Gemini key and a Flash model id: LLM steps and the vision model |
 | `GEMINI_VISION_MODEL`, `GEMINI_VISION_FALLBACKS` | A different model for vision; models tried in turn when it is overloaded (default `gemini-3.7-flash,gemini-2.5-flash`) |
 | `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_VISION_MODEL` | Backup provider |
+| `VEHICLE_MIN_SCORE` | Lowest detector confidence at which a vehicle counts (default 0.5) |
 | `OPENROUTER_API_KEY`, `OPENROUTER_VISION_MODEL` | A free OpenRouter vision model, e.g. `nvidia/nemotron-3.5-super-vl:free`; asked first (`VISION_ORDER`), with Gemini and Groq behind it |
 | `VISION_PER_MINUTE` | Shared cap on vision calls (default 10) |
 | `VISION_MAX_PER_VIDEO`, `VISION_EVERY_S`, `VISION_MIN_GAP_S` | Uploaded video: at most 40 vision looks, one at least every 10 s when nothing changes, never closer than 3 s |
@@ -404,7 +418,7 @@ scenarios/    14 runs: 8 development, 5 held-out with ground truth, 1 real VisDr
 scripts/      build, export_watchlist, train_visdrone, visdrone, import_detector, import_upload, learn_routine, scale_test,
               video_ingest, check_providers
 notebooks/    full VisDrone training on a free Kaggle or Colab GPU
-tests/        132 tests
+tests/        134 tests
 web/          React + Vite dashboard; src/lib holds the detectors, live engine, motion and tracing;
               public/models holds the ONNX detectors (drone-trained, watch list, 80-class fallback)
 ```

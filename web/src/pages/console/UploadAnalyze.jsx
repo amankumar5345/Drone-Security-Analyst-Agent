@@ -13,7 +13,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, useData } from "../../lib/data";
 import { sevColor } from "../../lib/format";
-import { detectYolo, loadYolo, watchList } from "../../lib/yoloDetector";
+import { detectYolo, loadYolo, vehicleFloor, watchList } from "../../lib/yoloDetector";
 import { mergeBoth } from "../../lib/liveEngine";
 import { estimateMotion } from "../../lib/motion";
 import { openVideo, vehicleColour } from "../../lib/videoAnalyze";
@@ -100,6 +100,7 @@ export default function UploadAnalyze() {
       // the drone-trained model in its accurate mode (960 px, 2x2 tiles), then the watch list
       let raw = await detectYolo(det, full, { mode: "thorough", size: det.meta.imgsz || 960 });
       if (extra) raw = mergeBoth(raw, await detectYolo(extra, full, { size: extra.meta.live_imgsz || 640, mode: "fast" }), extra.meta.class_of);
+      raw = vehicleFloor(raw, extra?.meta.class_of);      // vehicles only at 50% or more
       const thumb = canvasOf(full, SEND_W, Math.round(full.height * (SEND_W / full.width)));
       const s = SEND_W / full.width;
       const camera = prevThumb ? estimateMotion(prevThumb, thumb, SEND_W) : null;

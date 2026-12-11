@@ -36,9 +36,10 @@
     "pedestrian",
     "people"
    ],
-   "note": "Tiles only for people: on VisDrone patches with no labelled object, tiles made the model invent 1.6 vehicles per patch (0.2 without). Vehicles: whole frame, conf 0.3 (recall 0.51, precision 0.86); people: whole frame + 2x2 tiles, conf 0.3 (recall 0.40, precision 0.66)."
+   "note": "Tiles only for people: on VisDrone patches with no labelled object, tiles made the model invent 1.6 vehicles per patch (0.2 without). Vehicles: whole frame, shown only at 50% or more (0.06 invented per empty patch, precision 0.96, recall 0.37); people: whole frame + 2x2 tiles, conf 0.3 (recall 0.40, precision 0.66)."
   }
  },
  "dynamic": true,
- "live_imgsz": 640
+ "live_imgsz": 640,
+ "vehicle_min": 0.5
 }

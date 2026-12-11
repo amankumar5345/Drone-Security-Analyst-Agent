@@ -50,10 +50,20 @@ SCENE_IGNORE = {"bench", "chair", "potted plant", "traffic light", "fire hydrant
 
 
 
+# Vehicles count only when the detector is at least this sure (50% by default). Lower, empty roads, roofs and
+# shadows became cars and trucks that were not there. The browser applies the same floor before drawing boxes.
+def vehicle_min_score() -> float:
+    try:
+        return float(env("VEHICLE_MIN_SCORE", "0.5") or 0.5)
+    except ValueError:
+        return 0.5
+
+
 def map_coco(raw: list[dict], zone: str, min_score: float = 0.5, objects: bool = False) -> list[Detection]:
     # boxes from the drone-trained detector carry source "yolo-visdrone" and a lower useful threshold
     """Browser detections {class, score, bbox, color?} -> Detections."""
     dets, extras = [], []
+    vmin = vehicle_min_score()
     for r in raw:
         name, score = r.get("class"), float(r.get("score", 0))
         if score < min_score:
@@ -75,6 +85,8 @@ def map_coco(raw: list[dict], zone: str, min_score: float = 0.5, objects: bool =
             cls, sub = COCO_MAP[name]
         if cls is None:
             extras.append(sub)
+            continue
+        if cls == "vehicle" and score < vmin:
             continue
         d = Detection(obj_class=cls, subtype=sub, zone=zone, confidence=round(score, 2), source=r.get("source", "coco-ssd"),
                       bbox=[round(float(v)) for v in (r.get("bbox") or [])][:4] or None)

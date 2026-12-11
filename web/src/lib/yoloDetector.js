@@ -6,6 +6,15 @@ const MAP = { pedestrian: "person", people: "person", bicycle: "bicycle", car: "
   tricycle: "tricycle", "awning-tricycle": "tricycle", bus: "bus", motor: "motorcycle" };
 
 
+/* Vehicles are shown, tracked and logged only when the detector is at least 50% sure. Below that, empty
+   roads, roofs and shadows were turning into cars and trucks that were not there. People and other objects
+   keep their own thresholds (meta.json). Applied after "Both" is merged, so a weaker car box still stops the
+   watch list from calling that car a "boat". The server applies the same floor (VEHICLE_MIN_SCORE). */
+export const VEHICLE_MIN = 0.5;
+const VEHICLE_NAMES = new Set(["car", "truck", "bus", "motorcycle", "bicycle", "van", "tricycle", "train", "boat", "airplane"]);
+export const isVehicle = (cls, classOf) => VEHICLE_NAMES.has(cls) || classOf?.[cls] === "vehicle";
+export const vehicleFloor = (dets, classOf) => dets.filter((d) => !isVehicle(d.class, classOf) || d.score >= VEHICLE_MIN);
+
 export async function yoloModes() {
   try { return (await (await fetch("/models/yolo-visdrone/meta.json")).json()).modes || null; } catch { return null; }
 }

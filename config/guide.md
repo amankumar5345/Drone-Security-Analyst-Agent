@@ -48,6 +48,10 @@ The watch list is an open-vocabulary detector (YOLO-World) taught 73 things by n
 keywords: add object, new class, edit watch list, custom class, export_watchlist, detect new thing, change list
 Edit config/watchlist.yaml (add the name to a group, or make a new group with a class, an optional alert and a threshold), then run python scripts/export_watchlist.py, which teaches the model the names and writes web/public/models/yolo-world. Push the change and the app picks it up. The export needs the CLIP text model the first time; a test fails if the list and the model get out of sync.
 
+## Why does it show cars or trucks that are not there, or miss a car?
+keywords: fake cars, false cars, phantom vehicles, cars not there, wrong car, false truck, missed car, vehicle threshold, confidence, 50 percent
+Seen from above, empty roads, roofs and shadows can look like vehicles to the detector. A vehicle is therefore shown, tracked and logged only when the detector is at least 50% sure, in live video, uploads and replay alike. On drone images with no vehicles this cut invented vehicles from 0.21 to 0.06 per image patch and raised vehicle precision to 96%. The price is that small, far-away vehicles are missed more often: about a third fewer real vehicles are found. The server setting VEHICLE_MIN_SCORE changes the threshold.
+
 ## Can it detect fire and smoke?
 keywords: fire, smoke, flames, burning, fire detection, smoke detection, wildfire
 Yes, through the vision model, not the detectors. Tested on 90 fire photos, the watch-list detector found no fire at any score (fire has no fixed shape), so fire and smoke are left to the vision model, which looks whenever the scene changes (every few seconds on live video) and reports fire, smoke, explosions and floods with a confidence. Events it is at least 60% sure of raise an alert (fire is critical); the rest are logged. The vision model needs a free OpenRouter, Gemini or Groq key on the server.

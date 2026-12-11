@@ -7,6 +7,8 @@
    before and just after it, interpolated per object. A simple tracker links detections between
    passes (same class, nearest centre) so each object keeps an id and leaves a short trail. */
 
+import { vehicleFloor } from "./yoloDetector";
+
 const CAP_W = 1280;
 
 export function makeTracker() {
@@ -36,7 +38,7 @@ export async function detectFrame(det, detectYolo, video, size) {
   const s = Math.min(1, CAP_W / video.videoWidth);
   c.width = Math.round(video.videoWidth * s); c.height = Math.round(video.videoHeight * s);
   c.getContext("2d").drawImage(video, 0, 0, c.width, c.height);
-  const raw = await detectYolo(det, c, { size, mode: "fast" });
+  const raw = vehicleFloor(await detectYolo(det, c, { size, mode: "fast" }), det.meta.class_of);
   // positions as fractions of the frame, so drawing does not depend on the display size
   return raw.filter((d) => d.class === "person" || ["car", "truck", "bus", "motorcycle", "bicycle", "van"].includes(d.class) || d.raw_class)
     .map((d) => ({ cls: d.class === "person" ? "person" : "vehicle", score: d.score,
