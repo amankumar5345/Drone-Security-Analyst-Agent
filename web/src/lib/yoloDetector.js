@@ -100,10 +100,17 @@ export async function detectYolo(det, canvas, { mode = "fast", iouThr = 0.5, max
   const m = meta.modes?.[mode] || meta.modes?.fast || { tiles: meta.tiles, conf: meta.conf };
   const conf = confOverride ?? m.conf ?? 0.3;
   const sz = size && meta.dynamic ? size : null;
-  const regions = [[0, 0, canvas.width, canvas.height]];
-  if (m.tiles) regions.push(...tilesFor(canvas.width, canvas.height, m.tiles));
-  const cand = [];
-  for (const r of regions) cand.push(...(await runRegion(det, canvas, r, conf, sz)));
+  const cand = await runRegion(det, canvas, [0, 0, canvas.width, canvas.height], conf, sz);
+  if (m.tiles) {
+    // Tiles enlarge small textures. Measured on VisDrone patches with no labelled object (scripts/train_visdrone.py
+    // fp-bench): with tiles the drone model invented 1.6 vehicles per patch, without them 0.2, while tiles
+    // still roughly double what it finds of tiny people. So a mode may keep tile boxes only for some classes.
+    const only = m.tile_classes ? new Set(m.tile_classes) : null;
+    for (const r of tilesFor(canvas.width, canvas.height, m.tiles)) {
+      const got = await runRegion(det, canvas, r, conf, sz);
+      cand.push(...(only ? got.filter((c) => only.has(meta.names[c.k])) : got));
+    }
+  }
   cand.sort((p, q) => q.score - p.score);
   const keep = [];
   for (const c of cand) {

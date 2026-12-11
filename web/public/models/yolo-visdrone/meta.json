@@ -28,10 +28,15 @@
     2,
     2
    ],
-   "conf": 0.25,
+   "conf": 0.3,
    "f1": 0.629,
    "recall": 0.576,
-   "small_recall": 0.476
+   "small_recall": 0.476,
+   "tile_classes": [
+    "pedestrian",
+    "people"
+   ],
+   "note": "Tiles only for people: on VisDrone patches with no labelled object, tiles made the model invent 1.6 vehicles per patch (0.2 without). Vehicles: whole frame, conf 0.3 (recall 0.51, precision 0.86); people: whole frame + 2x2 tiles, conf 0.3 (recall 0.40, precision 0.66)."
   }
  },
  "dynamic": true,

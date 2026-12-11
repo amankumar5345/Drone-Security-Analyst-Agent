@@ -227,6 +227,64 @@ def score(preds_by_img: dict, gts_by_img: dict, ign_by_img: dict, conf: float) -
     return rows
 
 
+def _empty_patches(img, gts, ign, per_image: int = 2) -> list:
+    """Windows (40% of the image) that touch no labelled object and no ignored region."""
+    W, H = img.size
+    cw, ch = int(W * 0.4), int(H * 0.4)
+    def touches(win, b):
+        return min(win[0] + win[2], b[0] + b[2]) > max(win[0], b[0]) and min(win[1] + win[3], b[1] + b[3]) > max(win[1], b[1])
+    out = []
+    for y in range(0, H - ch + 1, int(H * 0.15)):
+        for x in range(0, W - cw + 1, int(W * 0.15)):
+            win = [x - 8, y - 8, cw + 16, ch + 16]
+            if not any(touches(win, b) for _, b in gts) and not any(touches(win, b) for b in ign):
+                out.append((x, y, cw, ch))
+                if len(out) >= per_image:
+                    return out
+    return out
+
+
+def cmd_fpbench(a) -> None:
+    """How many people and vehicles a setting invents where there are none: VisDrone validation patches that
+    touch no labelled object, against recall and precision on the full images. This is what showed that
+    2x2 tiles make the drone model invent vehicles (1.6 per empty patch at conf 0.25, 0.2 without tiles)."""
+    from PIL import Image
+    from ultralytics import YOLO
+    model = YOLO(a.model, task="detect")
+    data = Path(a.data)
+    imgs = sorted((data / "val" / "images").glob("*.jpg"))[::a.every][: a.limit]
+    configs = [c.strip() for c in a.configs.split(",")]
+    neg = {c: [] for c in configs}
+    pos = {c: {} for c in configs}
+    gts, ign = {}, {}
+    for k, p in enumerate(imgs):
+        img = Image.open(p).convert("RGB")
+        W, H = img.size
+        g = []
+        for ln in (data / "val" / "labels" / f"{p.stem}.txt").read_text().splitlines():
+            c, x, y, w, h = map(float, ln.split())
+            g.append((COARSE_VISDRONE[int(c)], [(x - w / 2) * W, (y - h / 2) * H, w * W, h * H]))
+        igf = data / "val" / "ignored" / f"{p.stem}.json"
+        gts[k], ign[k] = g, (json.loads(igf.read_text()) if igf.exists() else [])
+        patches = _empty_patches(img, g, ign[k])
+        for c in configs:
+            size, _, grid = c.partition("+")
+            tiles = tuple(int(v) for v in grid.split("x")) if grid else None
+            pos[c][k] = predict(model, img, int(size), tiles)
+            for x, y, cw, ch in patches:
+                neg[c].append(predict(model, img.crop((x, y, x + cw, y + ch)), int(size), tiles))
+        print(f"{k + 1}/{len(imgs)}", flush=True)
+    print(f"\n{len(neg[configs[0]])} empty patches, {len(imgs)} images")
+    print(f"{'setting':14s} {'class':8s} {'conf':>5s} {'invented per empty patch':>25s} {'recall':>7s} {'precision':>10s}")
+    for c in configs:
+        for cls in ("vehicle", "person"):
+            g = {k: [x for x in v if x[0] == cls] for k, v in gts.items()}
+            for t in (0.2, 0.25, 0.3, 0.35):
+                fp = sum(1 for n in neg[c] for s_, k_, _ in n if k_ == cls and s_ >= t) / max(1, len(neg[c]))
+                r = score({k: [q for q in v if q[1] == cls] for k, v in pos[c].items()}, g, ign, t)[cls]
+                print(f"{c:14s} {cls:8s} {t:5.2f} {fp:25.2f} {r['recall']:7.3f} {r['precision']:10.3f}")
+
+
 def cmd_sweep(a) -> None:
     """Compare input sizes and tiling on the validation images, at every threshold, and save the table."""
     from PIL import Image
@@ -453,6 +511,12 @@ def main() -> None:
     sw.add_argument("--configs", default="640,960,1280,640+2x2")
     sw.add_argument("--limit", type=int)
     sw.add_argument("--label", default="sweep")
+    fb = sub.add_parser("fp-bench", help="what a setting invents on patches with no labelled object")
+    fb.add_argument("--model", default="web/public/models/yolo-visdrone/model.onnx")
+    fb.add_argument("--data", default="/tmp/VisDrone-yolo")
+    fb.add_argument("--configs", default="960+2x2,960,640")
+    fb.add_argument("--every", type=int, default=5)
+    fb.add_argument("--limit", type=int, default=110)
     dm = sub.add_parser("demo")
     dm.add_argument("--images", required=True, help="VisDrone-DET images folder")
     dm.add_argument("--seq", required=True, help="sequence prefix, e.g. 0000291")
@@ -467,7 +531,8 @@ def main() -> None:
     dm.add_argument("--max-frames", type=int, default=40)
     dm.add_argument("--skip", type=int, default=0)
     a = ap.parse_args()
-    {"prepare": cmd_prepare, "eval": cmd_eval, "train": cmd_train, "export": cmd_export, "demo": cmd_demo, "sweep": cmd_sweep}[a.cmd](a)
+    {"prepare": cmd_prepare, "eval": cmd_eval, "train": cmd_train, "export": cmd_export, "demo": cmd_demo, "sweep": cmd_sweep,
+     "fp-bench": cmd_fpbench}[a.cmd](a)
 
 
 if __name__ == "__main__":

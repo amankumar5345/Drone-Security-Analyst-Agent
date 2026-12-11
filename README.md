@@ -237,6 +237,14 @@ of looking at a frame (548 validation images, IoU 0.5, people and vehicles, best
 | 960 px + 2×2 tiles | 694 ms | 69% | 58% | 48% | 45% | **63%** |
 | 640 px + 3×3 tiles | 709 ms | 66% | 56% | 45% | 43% | 61% |
 
+**Invented objects.** The sweep scores urban VisDrone images, where cars really are everywhere, so it hides
+how often a setting invents objects. `python scripts/train_visdrone.py fp-bench` runs each setting on
+validation patches that touch no labelled object: with 2x2 tiles the model invented **1.6 vehicles per empty
+patch** (conf 0.25), without tiles 0.2 (conf 0.3), and the invented ones mostly persist when the view shifts,
+so a two-frame check would not remove them. Uploaded video therefore runs the accurate mode with tiles **only
+for people** (who need them: recall 0.40 against 0.27 without) and the whole frame for vehicles, at conf 0.3:
+vehicle recall 0.51, precision 0.86.
+
 Live video uses 640 px to keep up with playback. Tiles overlap by 20% and are merged with class-aware
 non-maximum suppression, the same way in Python and in the browser.
 
