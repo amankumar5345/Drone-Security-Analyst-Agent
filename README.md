@@ -88,7 +88,7 @@ flowchart LR
   SRC -- "frames for the vision model" --> LS
   LS --> SC
   LS -- "on events" --> VIS
-  VIS -- "scene, objects, events" --> SC
+  VIS -- "scene, vehicle count,<br/>objects, events" --> SC
   SIM --> HS
   STR --> HS
   LLM -.-> HS
@@ -107,12 +107,12 @@ flowchart LR
 
 | Part | What it does | Where |
 |---|---|---|
-| Detectors | A YOLOv8n fine-tuned on VisDrone (small people and vehicles from above) and the **watch list**: an open-vocabulary YOLO-World model taught 73 things by name (weapons, tools, ladders, bags, animals, unusual vehicles…). "Both" merges them; the standard 80-class YOLOv8n is the fallback. All run in the browser. | `web/src/lib/yoloDetector.js`, `config/watchlist.yaml`, `web/public/models/` |
+| Detectors | A YOLOv8n fine-tuned on VisDrone (small people and vehicles from above) and the **watch list**: an open-vocabulary YOLO-World model taught 73 things by name (weapons, tools, ladders, bags, animals, unusual vehicles…). "Both" merges them; the standard 80-class YOLOv8n is the fallback. A vehicle counts only at 50% confidence or more. All run in the browser. | `web/src/lib/yoloDetector.js`, `config/watchlist.yaml`, `web/public/models/` |
 | Drone motion | A coarse-to-fine image alignment between frames: pan, zoom or a cut to a new view. | `web/src/lib/motion.js` |
 | Live session | About once a second: boxes, a 512 px frame, the motion and the picture's brightness go to the agent, which answers with log lines and alerts at once. | `web/src/lib/liveEngine.js`, `/api/live/{id}/frames` |
 | Video job | An uploaded clip: every sampled frame (boxes, a 640 px JPEG, the motion) in one request; the server runs the footage engine over the whole clip and plans the vision model's looks. | `web/src/pages/console/UploadAnalyze.jsx`, `agent/video.py`, `POST /api/video/jobs` |
-| Vision model | A one-sentence scene description, a vehicle count that vetoes the detector's cars in scenes with none, boxes for anything the detectors can't name, events from a fixed list (fire, smoke, explosion, weapon, fall…); a gun or knife named as an object also counts as a weapon. On uploads it looks only when something changes (`VisionPlan`); on live video every few seconds. Providers in order (`VISION_ORDER`): OpenRouter (e.g. NVIDIA Nemotron 3.5 Super VL, free), Gemini Flash models, Groq; a used-up quota rests that model until it resets. | `agent/vision.py`, `/api/live/{id}/look` |
-| Footage engine | Places every frame on one ground plane, so the frames form a map of the ground covered and a parked car keeps its identity while the drone pans; areas you drew or a ground grid; behaviour in body lengths and seconds. | `agent/scene.py`, `config/scene_rules.yaml` |
+| Vision model | A one-sentence scene description, a vehicle count that vetoes the detector's cars in scenes with none, boxes for anything the detectors can't name, events from a fixed list (fire, smoke, explosion, weapon, fall…); a gun or knife named as an object also counts as a weapon. On uploads it looks only when something changes (`VisionPlan`: first frame, new kind of object, new view, area change, or 10 s), decided before the frame is processed so its answer applies to that frame; on live video every few seconds. Providers in order (`VISION_ORDER`): OpenRouter (e.g. NVIDIA Nemotron 3.5 Super VL, free), Gemini Flash models, Groq; a used-up quota rests that model until it resets. | `agent/vision.py`, `agent/video.py`, `/api/live/{id}/look` |
+| Footage engine | Places every frame on one ground plane, so the frames form a map of the ground covered and a parked car keeps its identity while the drone pans; areas you drew or a ground grid; behaviour in body lengths and seconds. When the vision model counts no vehicles in a scene that is not a road or car park, it leaves the detector's vehicles out (logged as Held back) and tells the live view and Replay to stop drawing them. | `agent/scene.py`, `config/scene_rules.yaml` |
 | House engine | Text frames to typed detections (LLM with a strict schema, or a typo-tolerant parser); telemetry checks (battery, signal, geofence, altitude). | `agent/pipeline.py`, `agent/perception/`, `agent/telemetry.py` |
 | Memory | Matches detections to entities (by position for video, by make, model and colour for text, people only by clothing within one session); opens and closes visits; times dwell. | `agent/tracker.py` |
 | Rules | YAML rules decide every alert; context, owner feedback and your own plain-English rules adjust them. | `config/`, `agent/rules.py`, `agent/custom_rules.py` |
