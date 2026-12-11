@@ -132,45 +132,56 @@ def analyze(job: dict, conn, media_dir: Path, progress, lock=None) -> dict:
 
 
 class VisionPlan:
-    """When to ask the vision model about a frame of an uploaded clip. Event-triggered, never per frame:
-    a new tracked object appears, an object changes area, or `every_s` seconds have passed since the last
-    look. At most `cap` looks per video; answers are cached by image, so a re-run costs nothing."""
+    """When to ask the vision model about a frame of an uploaded clip. Event-triggered, never per frame: the
+    first frame, a new kind of object, the drone cutting to a new view, an object that changed area, or
+    `every_s` seconds since the last look. The decision is made before the frame is processed, so what the
+    model says (its vehicle count, above all) already applies to that frame. At most `cap` looks per video;
+    answers are cached by image, so a re-run costs nothing."""
 
     def __init__(self, cap: int, every_s: float, min_gap_s: float = 3.0):
-        # min_gap_s: in a busy scene a new object appears almost every frame; looks stay this far apart
+        # min_gap_s: in a busy scene something new appears almost every frame; looks stay this far apart
         self.cap, self.every_s, self.min_gap_s = cap, every_s, min_gap_s
-        self.ids: set[str] = set()
+        self.kinds: set[str] = set()
         self.zone: dict[str, str | None] = {}
+        self.moved = False                         # an object changed area in the frame just processed
         self.last_t: float | None = None
         self.calls = self.cached = self.failed = self.skipped = 0
         self.reasons: dict[str, int] = {}
         self.resting: str | None = None           # set when every vision model's quota is used up
 
-    def due(self, t_s: float, detections: list[dict]) -> str | None:
-        new = changed = False
-        for d in detections:
-            eid = d.get("entity_id")
-            if not eid:
-                continue
-            if eid not in self.ids:
-                new = True
-            elif self.zone.get(eid) != d.get("zone"):
-                changed = True
-            self.ids.add(eid)
-            self.zone[eid] = d.get("zone")
+    def due(self, t_s: float, raw: list[dict], camera: dict | None = None) -> str | None:
+        """raw: the browser's boxes for the frame about to be processed."""
+        vmin = vehicle_min_score()
+        kinds = {r.get("class") for r in raw
+                 if float(r.get("score", 0)) >= (vmin if COCO_MAP.get(r.get("class"), (None,))[0] == "vehicle" else 0.3)}
+        new = bool(kinds - self.kinds)
+        self.kinds |= kinds
+        moved, self.moved = self.moved, False
         if self.resting or self.calls + self.cached >= self.cap:
             return None
         if self.last_t is None:
             return "first frame"
         if t_s - self.last_t < self.min_gap_s:
             return None
+        if camera and camera.get("cut"):
+            return "new view"
         if new:
             return "new object"
-        if changed:
+        if moved:
             return "object changed area"
         if t_s - self.last_t >= self.every_s:
             return f"{int(self.every_s)} s since the last look"
         return None
+
+    def track(self, detections: list[dict]) -> None:
+        """After a frame is processed: note objects that moved to another area, for the next decision."""
+        for d in detections:
+            eid = d.get("entity_id")
+            if not eid:
+                continue
+            if eid in self.zone and self.zone[eid] != d.get("zone"):
+                self.moved = True
+            self.zone[eid] = d.get("zone")
 
     def report(self) -> dict:
         return {"vision_calls": self.calls, "vision_cached": self.cached, "vision_failed": self.failed,
@@ -222,15 +233,13 @@ def _run_scene(job, conn, media_dir, progress, frames, run_id, start, lock) -> d
     detections = 0
     for i, f in enumerate(frames):
         t_s = float(f["t_s"])
-        with lock:
-            out = s.process(i, t_s, [dict(d) for d in f.get("detections", [])], f.get("camera"),
-                            f"/media/{job['id']}/{f['file']}", quality=f.get("quality"))
-            conn.commit()
-        detections += len(out["frame"]["detections"])
-        why = plan.due(t_s, out["frame"]["detections"]) if use_vision else None
+        raw = [dict(d) for d in f.get("detections", [])]
+        # 1. should the vision model look at this frame? Asked before the frame is processed, so its
+        #    answer (no vehicles here, say) already applies to this frame's detections
+        why = plan.due(t_s, raw, f.get("camera")) if use_vision else None
+        seen = None
         if why:
             progress("vision", plan.calls + plan.cached, plan.cap)
-            seen = None
             wait = vision.take_slot()
             if wait and wait <= 15:                       # the shared per-minute cap: wait a little, or skip this one
                 time.sleep(wait)
@@ -252,21 +261,29 @@ def _run_scene(job, conn, media_dir, progress, frames, run_id, start, lock) -> d
             if seen:
                 plan.last_t = t_s
                 plan.reasons[why] = plan.reasons.get(why, 0) + 1
-                with lock:
-                    s.look(t_s, seen)
-                    if seen.get("scene"):                 # the vision model's words enrich the frame's description
-                        fr = s.frames_out[i]
-                        index.update_frame_text(conn, fr["frame_id"], seen["scene"], seen["scene"])
-                        fr["description"] = fr["caption"] = seen["scene"]
-                    conn.commit()
             elif plan.last_t is None:
                 plan.last_t = t_s                         # failed first look: still wait the interval before the next
+        # 2. the frame itself, then what the vision model saw on it
+        with lock:
+            if seen:
+                s.check_vehicles(t_s, seen)
+            out = s.process(i, t_s, raw, f.get("camera"), f"/media/{job['id']}/{f['file']}", quality=f.get("quality"))
+            if seen:
+                s.look(t_s, seen)
+                if seen.get("scene"):                     # the vision model's words enrich the frame's description
+                    fr = s.frames_out[i]
+                    index.update_frame_text(conn, fr["frame_id"], seen["scene"], seen["scene"])
+                    fr["description"] = fr["caption"] = seen["scene"]
+            conn.commit()
+        detections += len(out["frame"]["detections"])
+        plan.track(out["frame"]["detections"])
         job["looks"] = plan.calls + plan.cached
         progress("analysing", i + 1, len(frames))
     with lock:
         bundle = s.finish()
         bundle["scenario"]["blurb"] = job.get("blurb")
         report = {"frames": len(frames), "detections": detections, "objects": len(bundle["entities"]),
+                  "vehicles_held": s.vehicles_held,
                   "alerts": len(bundle["alerts"]), "seconds": round(time.time() - t_begin, 1),
                   "sample_fps": round(1 / interval, 2) if interval else None, **plan.report()}
         bundle["stats"].update(report)

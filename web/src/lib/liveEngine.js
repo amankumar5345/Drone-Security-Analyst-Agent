@@ -11,7 +11,7 @@
    log lines and alerts are ready when the visible video reaches their moment. Live streams cannot
    be read ahead: their boxes are drawn from the latest pass, a fraction of a second behind. */
 import { api } from "./data";
-import { detectYolo, vehicleFloor } from "./yoloDetector";
+import { detectYolo, isVehicle, vehicleFloor } from "./yoloDetector";
 import { estimateMotion } from "./motion";
 import { vehicleColour } from "./videoAnalyze";
 
@@ -104,6 +104,9 @@ export function runEngine(opts) {
   // the second model (the 51 MB watch list) runs every other pass; its boxes carry over in between
   const extraEvery = opts.extraEvery ?? 2;
   let pass = 0, lastMore = [];
+  // set by the server when the vision model counted no vehicles in this scene: the detector's cars are not drawn
+  let noVehicles = false;
+  const heard = (r) => { if (typeof r?.no_vehicles === "boolean") noVehicles = r.no_vehicles; };
 
   (async () => {
     while (alive) {
@@ -122,6 +125,7 @@ export function runEngine(opts) {
           raw = mergeBoth(raw, lastMore, opts.extra.meta.class_of);
         }
         raw = vehicleFloor(raw, opts.extra?.meta.class_of);
+        if (noVehicles) raw = raw.filter((d) => !isVehicle(d.class, opts.extra?.meta.class_of));
       } catch { await new Promise((r) => setTimeout(r, 300)); continue; }
       if (!alive) break;
       pass++;
@@ -147,7 +151,7 @@ export function runEngine(opts) {
         inFlight++;
         api(`/api/live/${opts.session}/frames`, { method: "POST", body: {
           t_s: +t.toFixed(2), detections, camera, quality: quality(thumb), image: thumb.toDataURL("image/jpeg", 0.7) } })
-          .then((r) => opts.onAgent({ t, ...r }))
+          .then((r) => { heard(r); opts.onAgent({ t, ...r }); })
           .catch((e) => opts.onStatus?.(e.message))
           .finally(() => { inFlight--; });
       }
@@ -158,7 +162,7 @@ export function runEngine(opts) {
         lookBlockedUntil = Date.now() + 60000;       // until this request returns
         const key = scaled(canvas, Math.min(768, canvas.width)).toDataURL("image/jpeg", 0.8);
         const req = api(`/api/live/${opts.session}/look`, { method: "POST", timeout: 60000, body: { t_s: +t.toFixed(2), image: key } })
-          .then((r) => { lookBlockedUntil = 0; opts.onVision({ t, ...r }); })
+          .then((r) => { lookBlockedUntil = 0; heard(r); opts.onVision({ t, ...r }); })
           .catch((e) => {
             const wait = e.retry_in || (e.status === 503 ? 3600 : 10);
             lookBlockedUntil = Date.now() + wait * 1000;

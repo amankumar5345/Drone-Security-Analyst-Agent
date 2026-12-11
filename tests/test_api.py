@@ -367,3 +367,65 @@ def test_uploaded_clip_stops_looking_when_quotas_are_used_up(client, monkeypatch
     j = client.post("/api/video/jobs", json={"name": "Quota clip", "frames": frames}).json()
     s = _wait_job(client, j["job_id"])
     assert s["status"] == "done" and len(n) == 1 and "daily free quota" in s["report"]["vision_resting"]
+
+
+def _vehicle_clip(client, monkeypatch, tmp_path, scene, vehicles):
+    from agent import vision
+    monkeypatch.setenv("VISION_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(vision, "available", lambda: True)
+    monkeypatch.setattr(vision, "take_slot", lambda: 0.0)
+    monkeypatch.setattr(vision, "look", lambda img, ctx="": {"scene": scene, "vehicles": vehicles, "model": "stub",
+                                                             "objects": [{"label": "crowd", "box": None}], "events": []})
+    frames = [{"t_s": i, "image": _jpeg_n(100 + i), "detections": [
+        {"class": "person", "score": 0.6, "bbox": [300, 180, 10, 22]},
+        {"class": "car", "score": 0.66, "bbox": [117, 272, 54, 71], "color": "black"},     # confidently wrong
+        {"class": "car", "score": 0.6, "bbox": [190, 259, 19, 26], "color": "black"}]} for i in range(6)]
+    j = client.post("/api/video/jobs", json={"name": scene, "frames": frames, "vision": True}).json()
+    s = _wait_job(client, j["job_id"])
+    assert s["status"] == "done", s
+    return s, client.get(f"/api/runs/{j['run_id']}/bundle").json()
+
+
+def test_vision_model_vetoes_cars_it_does_not_see(client, monkeypatch, tmp_path):
+    """A night fire show: the detector reports cars at 60-66%, the vision model counts none. No car is tracked,
+    from the very first frame, and the log says why."""
+    s, b = _vehicle_clip(client, monkeypatch, tmp_path, "Performers doing a fire dance show in front of a crowd at night.", 0)
+    assert not [e for e in b["entities"] if e["obj_class"] == "vehicle"]
+    assert [e for e in b["entities"] if e["obj_class"] == "person"]
+    assert s["report"]["vehicles_held"] == 12
+    assert any(e["kind"] == "HELD_BACK" and "no vehicles" in e["log_text"] for e in b["events"])
+    assert all(f.get("no_vehicles") for f in b["frames"])
+
+
+def test_cars_stay_when_the_scene_is_a_road(client, monkeypatch, tmp_path):
+    """A count of 0 on a street is more likely a miss of small cars than proof there are none."""
+    _, b = _vehicle_clip(client, monkeypatch, tmp_path, "A busy street seen from above.", 0)
+    assert [e for e in b["entities"] if e["obj_class"] == "vehicle"]
+
+
+def test_cars_stay_when_the_vision_model_sees_them(client, monkeypatch, tmp_path):
+    s, b = _vehicle_clip(client, monkeypatch, tmp_path, "A courtyard with a crowd.", 2)
+    assert [e for e in b["entities"] if e["obj_class"] == "vehicle"] and s["report"]["vehicles_held"] == 0
+
+
+def test_vision_contract_keeps_the_vehicle_count():
+    from agent.vision import clean
+    assert clean({"scene": "x", "vehicles": 3})["vehicles"] == 3
+    assert clean({"scene": "x", "vehicles": "none"})["vehicles"] is None
+    assert clean({"scene": "x"})["vehicles"] is None
+
+
+def test_live_session_tells_the_browser_to_drop_cars_the_vision_model_does_not_see(client, monkeypatch):
+    from agent import vision
+    monkeypatch.setattr(vision, "available", lambda: True)
+    monkeypatch.setattr(vision, "take_slot", lambda: 0.0)
+    sid = client.post("/api/live/sessions", json={"name": "Show", "source": "camera"}).json()["session_id"]
+    car = [{"class": "car", "score": 0.7, "bbox": [40, 40, 30, 20]}]
+    assert client.post(f"/api/live/{sid}/frames", json={"t_s": 0, "detections": car, "image": _jpeg()}).json()["no_vehicles"] is False
+    monkeypatch.setattr(vision, "look", lambda img, ctx="": {"scene": "A fire show at night.", "vehicles": 0, "objects": [],
+                                                             "events": [], "model": "stub"})
+    assert client.post(f"/api/live/{sid}/look", json={"t_s": 0.5, "image": _jpeg()}).json()["no_vehicles"] is True
+    r = client.post(f"/api/live/{sid}/frames", json={"t_s": 1, "detections": car, "image": _jpeg()}).json()
+    assert r["no_vehicles"] is True and any(e["kind"] == "HELD_BACK" for e in r["events"])
+    b = client.get(f"/api/runs/{client.post(f'/api/live/{sid}/finish').json()['run_id']}/bundle").json()
+    assert b["frames"][1]["detections"] == [] and b["frames"][1]["vehicles_held"] == 1

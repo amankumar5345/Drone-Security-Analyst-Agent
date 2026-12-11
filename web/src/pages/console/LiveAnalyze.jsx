@@ -27,7 +27,7 @@ const SOURCES = [
   ["screen", "Screen or window", "Share the drone app’s live view or a stream playing in a tab"],
 ];
 const KIND = { DRONE: "Drone", ARRIVALS: "Arrived", FIRST_SEEN: "Arrived", EXITED: "Left", DWELL: "Stayed", MOVED: "Moving",
-  SCENE: "Vision", SEEN: "Vision", VISION: "Vision", SUMMARY: "Scene" };
+  SCENE: "Vision", SEEN: "Vision", VISION: "Vision", SUMMARY: "Scene", HELD_BACK: "Held back" };
 // a file's date is when it was saved on this computer: for a clip downloaded or copied just now that
 // says nothing about when it was filmed, so the recording time is left unknown (no after-hours alerts)
 const recordedAt = (f) => (f?.lastModified && Date.now() - f.lastModified > 6 * 3600 * 1000

@@ -232,6 +232,7 @@ export default function UploadAnalyze() {
               <div><span className="num">{r.objects}</span><span className="small muted">Objects tracked</span></div>
               <div><span className="num">{r.alerts}</span><span className="small muted">Alerts</span></div>
               <div><span className="num">{r.vision_calls + r.vision_cached}</span><span className="small muted">Vision looks ({r.vision_cached} from cache{r.vision_failed ? `, ${r.vision_failed} failed` : ""})</span></div>
+              {r.vehicles_held > 0 && <div><span className="num">{r.vehicles_held}</span><span className="small muted">Detector vehicles left out: the vision model saw none</span></div>}
               <div><span className="num">{Math.round(r.seconds)} s</span><span className="small muted">On the server</span></div>
             </div>
           )}

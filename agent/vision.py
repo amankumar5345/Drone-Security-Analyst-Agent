@@ -38,6 +38,8 @@ EVENT_TYPES = {
 
 PROMPT = """You are the camera analyst of a security drone. Look at the frame and answer with JSON only:
 {"scene": "<one sentence: where this is and what is happening>",
+ "vehicles": <how many cars, trucks, buses, vans, motorbikes or other road vehicles you can see, counting small,
+              distant and parked ones; 0 if there are none>,
  "objects": [{"label": "<what it is, 1-4 words>", "box": [ymin, xmin, ymax, xmax]}],
  "events": [{"type": "<one of: %s>", "description": "<one short sentence of what you see>",
              "confidence": <0..1>, "box": [ymin, xmin, ymax, xmax]}]}
@@ -189,6 +191,11 @@ def _weapon_backstop(out: dict) -> dict:
 def clean(raw: dict) -> dict:
     """Keep only what fits the contract; boxes become fractions [x, y, w, h]."""
     out = {"scene": str(raw.get("scene") or "")[:240], "objects": [], "events": []}
+    try:                                   # the vehicle count is the check on the detector's cars (agent/scene.py)
+        v = raw.get("vehicles")
+        out["vehicles"] = None if v is None or isinstance(v, bool) else max(0, int(float(v)))
+    except (TypeError, ValueError):
+        out["vehicles"] = None
     for o in (raw.get("objects") or [])[:15]:
         if isinstance(o, dict) and o.get("label"):
             out["objects"].append({"label": str(o["label"])[:40], "box": _box(o.get("box"))})

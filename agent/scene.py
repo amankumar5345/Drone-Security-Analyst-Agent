@@ -19,6 +19,7 @@ frame index work) plus a `scene` object the console draws instead of the house p
 """
 from __future__ import annotations
 
+import re
 import statistics
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -108,6 +109,9 @@ class SceneSession:
         self.person_aspects: list[float] = []
         self.dark_since: float | None = None
         self.vision_labels: set[str] = set()
+        self.vehicles_ok: bool | None = None     # the vision model's verdict on vehicles in the current scene
+        self.vehicles_held = 0                    # detector vehicles left out because of it
+        self._vehicle_note: tuple | None = None
         self.last_summary: tuple | None = None          # (t_s, segment, counts) of the last "in view" line
 
     # ---------------------------------------------------------------- geometry
@@ -250,6 +254,14 @@ class SceneSession:
             dets = [Detection(**{k: v for k, v in d.items() if k in keep}) for d in raw]
         else:                                      # browser boxes {class, score, bbox, color}
             dets = map_coco(raw, "scene", min_score=min_score, objects=True)
+        held = 0
+        if self.vehicles_ok is False:                  # the vision model counted no vehicles in this scene
+            held = sum(1 for d in dets if d.obj_class == "vehicle")
+            dets = [d for d in dets if d.obj_class != "vehicle"]
+            self.vehicles_held += held
+        if self._vehicle_note:
+            new_events.append(self._event("HELD_BACK", ts, frame_id, self._vehicle_note[1]))
+            self._vehicle_note = None
         grounds = []
         for d in dets:
             g = self.to_ground(d.bbox) if d.bbox else None
@@ -375,6 +387,10 @@ class SceneSession:
                  "t_s": t_s, "telemetry": None, "zone": max(counts, key=counts.get) if counts else None, "description": caption or describe(dets), "caption": caption, "source": "video",
                  "image_url": image_url, "perception": self.detector, "camera": camera, "quality": quality,
                  "detections": [d.model_dump() for d in dets]}
+        if held:
+            frame["vehicles_held"] = held
+        if self.vehicles_ok is False:
+            frame["no_vehicles"] = True                # replay leaves vehicle boxes off this stretch too
         if self.conn is not None:
             index.write_frame(self.conn, frame)
             for _, a in changed.values():
@@ -462,11 +478,33 @@ class SceneSession:
                     brightness=int(quality["brightness"]))
 
     # ---------------------------------------------------------------- the vision model's view
+    # scenes where vehicles belong: a vision model that counts none there may simply have missed small ones
+    ROAD_WORDS = ("road", "street", "traffic", "parking", "car park", "highway", "motorway", "intersection",
+                  "junction", "roundabout", "lane", "garage", "driveway", "vehicle", "car", "truck", "bus")
+
+    def check_vehicles(self, t_s: float, result: dict) -> None:
+        """The vision model's vehicle count is the referee for the detector's cars. Seen from odd angles, at
+        night or among crowds and lights, the drone-trained detector can be confidently wrong (people and
+        lanterns at a fire show became cars at 50-70%). When the model counts no vehicles and the scene is
+        not a road or car park, the detector's vehicles are left out until a later look sees one."""
+        v = result.get("vehicles")
+        if v is None:
+            return                                     # no count (older answer, or no model): no change
+        words = (result.get("scene") or "").lower() + " " + " ".join(o["label"].lower() for o in result.get("objects") or [])
+        ok = v > 0 or any(re.search(rf"\b{w}s?\b", words) for w in self.ROAD_WORDS)
+        if ok == self.vehicles_ok:
+            return
+        self.vehicles_ok = ok
+        self._vehicle_note = (t_s, "The vision model sees vehicles here again, so the detector's vehicles count again." if ok else
+                              "The vision model sees no vehicles in this scene, so the detector's vehicles are left out "
+                              "until it sees one.")
+
     def look(self, t_s: float, result: dict) -> dict:
         """Take in what the vision-language model saw on the keyframe at t_s (see agent/vision.py)."""
         from agent.vision import EVENT_TYPES, _weapon_backstop
         # a rifle listed among the objects is a weapon, even if the model did not report it as an event
         result = _weapon_backstop({**result, "objects": list(result.get("objects") or []), "events": list(result.get("events") or [])})
+        self.check_vehicles(t_s, result)
         ts = self.start + timedelta(seconds=t_s)
         k = max((i for i, f in enumerate(self.frames_out) if f["t_s"] <= t_s + 0.5), default=None)
         frame_id = self.frames_out[k]["frame_id"] if k is not None else f"{self.run_id}/F0000"
@@ -638,6 +676,7 @@ class SceneSession:
             "view": view,
         }
         stats = {"frames": len(self.frames_out), "entities": len(ents), "alerts": len(alerts), "events": len(self.events),
+                 "vehicles_held": self.vehicles_held,
                  "start": self.first_ts, "end": self.last_ts, "uploaded": True, "detector": self.detector, "mode": "scene",
                  "clock_known": self.clock_known}
         if self.conn is not None:

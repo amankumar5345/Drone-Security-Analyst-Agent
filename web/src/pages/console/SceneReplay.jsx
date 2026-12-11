@@ -28,7 +28,14 @@ const COLOR = { person: "#ec5528", vehicle: "#e2b93b" };
 export const mmss = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, "0")}`;
 
 /* The live-traced video. Reports its time through onTime; seeks arrive through seekTo. */
-function TracedVideo({ src, playing, speed, seekTo, onTime, onEnded, trace }) {
+// the analysed frame at video time m says the vision model counted no vehicles there
+function noVehicleAt(frames, m) {
+  let f = null;
+  for (const x of frames || []) { if (x.t_s <= m + 0.5) f = x; else break; }
+  return !!f?.no_vehicles;
+}
+
+function TracedVideo({ src, playing, speed, seekTo, onTime, onEnded, trace, frames }) {
   const show = useRef(null), lead = useRef(null), canvas = useRef(null);
   const passes = useRef([]);
   const tracker = useRef(makeTracker());
@@ -111,7 +118,7 @@ function TracedVideo({ src, playing, speed, seekTo, onTime, onEnded, trace }) {
         if (trace) {
           const m = s.currentTime;
           g.lineWidth = 2;
-          for (const tr of trailsAt(passes.current, m, 2 * Math.max(1, s.playbackRate))) {
+          for (const tr of trailsAt(passes.current, m, 2 * Math.max(1, s.playbackRate)).filter((x) => !(noVehicleAt(frames, m) && x.cls === "vehicle"))) {
             g.strokeStyle = COLOR[tr.cls]; g.globalAlpha = 0.7;
             g.beginPath();
             tr.pts.forEach(([, x, y, sz], i) => {
@@ -123,7 +130,9 @@ function TracedVideo({ src, playing, speed, seekTo, onTime, onEnded, trace }) {
             g.stroke();
           }
           g.globalAlpha = 1;
-          const boxes = boxesAt(passes.current, m, 0.45 + 0.45 * s.playbackRate);
+          // where the vision model counted no vehicles, the agent left the detector's cars out: so does the drawing
+          const fr = noVehicleAt(frames, m);
+          const boxes = boxesAt(passes.current, m, 0.45 + 0.45 * s.playbackRate).filter((b) => !(fr && b.cls === "vehicle"));
           g.lineWidth = boxes.length > 20 ? 1.3 : 2;
           for (const b of boxes) {
             g.strokeStyle = COLOR[b.cls];
@@ -272,7 +281,7 @@ export default function SceneReplay({ run }) {
         <div>
           <div className="scene-media" style={{ aspectRatio: `${W} / ${H}` }}>
             {clip ? (
-              <TracedVideo src={clip} playing={playing} speed={speed} seekTo={seekTo} trace={trace}
+              <TracedVideo src={clip} playing={playing} speed={speed} seekTo={seekTo} trace={trace} frames={run.frames}
                 onTime={setT} onEnded={() => setPlaying(false)} />
             ) : clip === null && frame?.image_url ? (
               <AnimatePresence initial={false}>

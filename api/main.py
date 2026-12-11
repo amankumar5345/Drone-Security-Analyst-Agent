@@ -647,7 +647,8 @@ def live_frame(request: Request, sid: str, body: LiveFrame):
     for a in out["alerts"]:
         if a.get("change") == "new":
             notify.alert(a, "live video")
-    return {"events": out["events"], "alerts": out["alerts"], "frame_id": out["frame"]["frame_id"]}
+    return {"events": out["events"], "alerts": out["alerts"], "frame_id": out["frame"]["frame_id"],
+            "no_vehicles": s.vehicles_ok is False}
 
 
 @app.post("/api/live/{sid}/look")
@@ -678,7 +679,7 @@ def live_look(request: Request, sid: str, body: LiveLook):
     for a in out["alerts"]:
         if a.get("change") == "new":
             notify.alert(a, "live video")
-    return {"seen": seen, "events": out["events"], "alerts": out["alerts"]}
+    return {"seen": seen, "events": out["events"], "alerts": out["alerts"], "no_vehicles": st["session"].vehicles_ok is False}
 
 
 @app.post("/api/live/{sid}/finish")
